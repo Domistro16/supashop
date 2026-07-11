@@ -1,10 +1,8 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Search, Filter, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Search, Filter } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { useDebounce } from '@/hooks/use-debounce'; // Create this simple hook if missing, or implement standard debounce
 
 export default function ShopFilters({
     categories,
@@ -40,11 +38,6 @@ export default function ShopFilters({
             params.set('category', category);
         }
         router.replace(`?${params.toString()}`);
-    };
-
-    const clearFilters = () => {
-        setSearchTerm('');
-        router.replace('/');
     };
 
     return (

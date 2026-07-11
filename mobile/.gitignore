@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+.android-sdk/
+.jdk17/
+.expo/
+.expo-shared/
+.expo-export-check*/
+dist/
+web-build/
+.env
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision

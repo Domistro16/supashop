@@ -1,22 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import jwt from 'jsonwebtoken';
-
-const verifyToken = async (req: NextRequest) => {
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader?.startsWith('Bearer ')) return null;
-    try {
-        const token = authHeader.split(' ')[1];
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as { userId: string };
-        return decoded.userId;
-    } catch {
-        return null;
-    }
-};
+import { verifyAuth } from '@/lib/middleware/auth';
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-    const userId = await verifyToken(req);
-    if (!userId) {
+    const authResult = await verifyAuth(req);
+    if (!authResult.user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -32,7 +20,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             include: { shop: true }
         });
 
-        if (!product || product.shop.ownerId !== userId) {
+        if (!product || product.shop.ownerId !== authResult.user.id) {
             return NextResponse.json({ error: 'Product not found or unauthorized' }, { status: 404 });
         }
 

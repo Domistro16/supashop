@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import ProductCard from '../_components/ProductCard';
 import ShopFilters, { DesktopCategorySidebar } from '../_components/ShopFilters';
 import { notFound } from 'next/navigation';
-import { Search, Sparkles, ShoppingBag, Filter, X, Star } from 'lucide-react';
+import { Search, ShoppingBag, Filter, X, Star, Store, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
@@ -81,80 +81,57 @@ export default async function ShopPage({ params, searchParams }: PageProps) {
     });
 
     const primaryColor = shop.primaryColor || 'blue';
-    const colorMap: Record<string, string> = {
-        blue: 'from-blue-600 to-purple-600',
-        purple: 'from-purple-600 to-pink-600',
-        emerald: 'from-emerald-600 to-teal-600',
-        orange: 'from-orange-600 to-red-600',
-        pink: 'from-pink-600 to-rose-600',
-        neutral: 'from-gray-800 to-gray-600',
-    };
-
-    // Fallback for gradient classes
-    const gradientClass = colorMap[primaryColor] || colorMap['blue'];
-    const bgGradient = `bg-gradient-to-r ${gradientClass}`;
-
-    // For text/accents that need a specific color class
     const accentColorMap: Record<string, string> = {
-        blue: 'text-blue-400',
-        purple: 'text-purple-400',
-        emerald: 'text-emerald-400',
-        orange: 'text-orange-400',
-        pink: 'text-pink-400',
-        neutral: 'text-gray-400',
+        blue: 'text-blue-600 dark:text-blue-400',
+        purple: 'text-purple-600 dark:text-purple-400',
+        emerald: 'text-emerald-600 dark:text-emerald-400',
+        orange: 'text-orange-600 dark:text-orange-400',
+        pink: 'text-pink-600 dark:text-pink-400',
+        neutral: 'text-gray-700 dark:text-gray-300',
     };
-    const accentText = accentColorMap[primaryColor] || 'text-blue-400';
-    const accentBorder = `border-${primaryColor}-500/30`; // Tailwind might not support dynamic classes like this fully without safelist, but standard colors usually work if safe listed or just mapped.
-    // Better to map border too to be safe for JIT?
-    // Actually simplicity:
-    const pillClass = primaryColor === 'blue' ? 'bg-blue-600/20 text-blue-200 border-blue-500/30' :
-        primaryColor === 'purple' ? 'bg-purple-600/20 text-purple-200 border-purple-500/30' :
-            primaryColor === 'emerald' ? 'bg-emerald-600/20 text-emerald-200 border-emerald-500/30' :
-                primaryColor === 'orange' ? 'bg-orange-600/20 text-orange-200 border-orange-500/30' :
-                    primaryColor === 'pink' ? 'bg-pink-600/20 text-pink-200 border-pink-500/30' :
-                        'bg-gray-600/20 text-gray-200 border-gray-500/30';
+    const accentText = accentColorMap[primaryColor] || accentColorMap.blue;
 
     return (
         <div className="space-y-8 pb-12">
-            {/* Hero Section */}
-            <section className="relative overflow-hidden rounded-3xl bg-gray-900 border border-gray-800 shadow-2xl">
-                <div className={`absolute inset-0 ${bgGradient} opacity-20 z-0`}></div>
-                <div className="absolute inset-0 opacity-[0.03] z-0"
-                    style={{ backgroundImage: `url("data:image/svg+xml,...")` }}
-                ></div>
-
-                <div className="relative z-10 p-8 md:p-12 lg:p-16 text-center text-white">
-                    <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 ${accentText} text-sm mb-6`}>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Premium Shopping Experience</span>
+            {/* Shop Header */}
+            <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-800 sm:p-6">
+                <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="flex min-w-0 gap-4">
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gray-900 text-white shadow-sm dark:bg-white dark:text-gray-900">
+                            <Store className="h-7 w-7" />
+                        </div>
+                        <div className="min-w-0">
+                            <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">
+                                {shop.heroTitle || shop.name}
+                            </h1>
+                            <p className="mt-1 max-w-2xl text-sm text-gray-600 dark:text-gray-300 sm:text-base">
+                                {shop.heroSubtitle || `Shop available products from ${shop.name}.`}
+                            </p>
+                            {shop.address && (
+                                <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+                                    <MapPin className="h-4 w-4 shrink-0" />
+                                    <span className="truncate">{shop.address}</span>
+                                </p>
+                            )}
+                        </div>
                     </div>
 
-                    <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight mb-4">
-                        <span className="bg-clip-text text-transparent bg-gradient-to-r from-white to-gray-400">
-                            {shop.heroTitle || shop.name}
-                        </span>
-                    </h1>
-
-                    <p className="text-lg text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-                        {shop.heroSubtitle || `Discover curated products at unbeatable prices.${shop.address ? ` Visit us at ${shop.address}.` : ''}`}
-                    </p>
-
-                    {/* Client-Side Search Bar */}
-                    <ShopFilters categories={uniqueCategories} activeCategory={category} />
-
-                    {/* Stats Pills */}
-                    <div className="flex flex-wrap justify-center gap-4 mt-10">
-                        <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-full px-6 py-2 text-sm text-gray-300 flex items-center gap-2">
-                            <ShoppingBag className="w-4 h-4 text-blue-400" />
-                            <span className="font-semibold text-white">{allProductsCount}</span> Products
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                        <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
+                            <ShoppingBag className={`h-4 w-4 ${accentText}`} />
+                            <span><strong className="text-gray-900 dark:text-white">{allProductsCount}</strong> products</span>
                         </div>
                         {category && category !== 'all' && (
-                            <div className={`${pillClass} backdrop-blur-sm border rounded-full px-6 py-2 text-sm flex items-center gap-2`}>
-                                <Filter className="w-4 h-4" />
-                                Filter: <span className="font-semibold text-white">{category}</span>
+                            <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
+                                <Filter className={`h-4 w-4 ${accentText}`} />
+                                <span className="truncate">{category}</span>
                             </div>
                         )}
                     </div>
+                </div>
+
+                <div className="mt-5">
+                    <ShopFilters categories={uniqueCategories} activeCategory={category} />
                 </div>
             </section>
 

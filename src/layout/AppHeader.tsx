@@ -7,6 +7,7 @@ import NotificationDropdown from "../components/header/NotificationDropdown";
 import UserDropdown from "../components/header/UserDropdown";
 import CommandPalette from "../components/header/CommandPalette";
 import OfflineQueueIndicator from "../components/offline/OfflineQueueIndicator";
+import { ShopSelector } from "../components/common/ShopSelector";
 
 const AppHeader: React.FC = () => {
   const [isApplicationMenuOpen, setApplicationMenuOpen] = useState(false);
@@ -87,6 +88,10 @@ const AppHeader: React.FC = () => {
             {/* Cross Icon */}
           </button>
 
+          <div className="hidden lg:block">
+            <ShopSelector />
+          </div>
+
           <Link href="/" className="lg:hidden">
             <img
               className="w-8 h-8 rounded-lg"
@@ -164,7 +169,7 @@ const AppHeader: React.FC = () => {
                   onFocus={() => setIsCommandPaletteOpen(true)}
                 />
 
-                <button className="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs -tracking-[0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400">
+                <button type="button" className="absolute right-2.5 top-1/2 inline-flex -translate-y-1/2 items-center gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-[7px] py-[4.5px] text-xs -tracking-[0.2px] text-gray-500 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400">
                   <span> ⌘ </span>
                   <span> K </span>
                 </button>
@@ -183,6 +188,9 @@ const AppHeader: React.FC = () => {
             {/* <!-- Dark Mode Toggler --> */}
             <NotificationDropdown />
             {/* <!-- Notification Menu Area --> */}
+          </div>
+          <div className="min-w-0 flex-1 lg:hidden">
+            <ShopSelector />
           </div>
           {/* <!-- User Area --> */}
           <UserDropdown />

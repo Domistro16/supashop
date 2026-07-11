@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { generateToken } from '@server/utils/auth';
 import { verifyRefreshToken, rotateRefreshToken } from '@server/backend/token';
+import { getMobileRefreshToken, isMobileClient } from '@server/backend/mobileClient';
 import { cookies } from 'next/headers';
 
 export async function POST(request: NextRequest) {
   try {
-    const cookieStore = await cookies();
-    const refreshToken = cookieStore.get('refreshToken')?.value;
+    const mobileClient = isMobileClient(request);
+    const cookieStore = mobileClient ? null : await cookies();
+    const refreshToken = mobileClient
+      ? await getMobileRefreshToken(request)
+      : cookieStore?.get('refreshToken')?.value;
 
     if (!refreshToken) {
       return NextResponse.json(
@@ -44,15 +48,18 @@ export async function POST(request: NextRequest) {
       user.id
     );
 
-    // Set new refresh token cookie
-    const isProduction = process.env.NODE_ENV === 'production';
-    cookieStore.set('refreshToken', newRefreshToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProduction,
-      maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
-      path: '/',
-    });
+    // Keep the existing browser-only cookie rotation behavior. Native clients
+    // receive their replacement token in the JSON response instead.
+    if (!mobileClient && cookieStore) {
+      const isProduction = process.env.NODE_ENV === 'production';
+      cookieStore.set('refreshToken', newRefreshToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isProduction,
+        maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
+        path: '/',
+      });
+    }
 
     // Generate new access token
     const accessToken = generateToken({
@@ -61,7 +68,13 @@ export async function POST(request: NextRequest) {
       name: user.name,
     });
 
-    return NextResponse.json({ token: accessToken });
+    return NextResponse.json({
+      token: accessToken,
+      ...(mobileClient && {
+        refreshToken: newRefreshToken,
+        refreshTokenExpiresAt: expiresAt.toISOString(),
+      }),
+    });
   } catch (error) {
     console.error('Refresh token error:', error);
     return NextResponse.json(

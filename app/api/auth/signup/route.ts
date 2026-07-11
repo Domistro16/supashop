@@ -3,9 +3,12 @@ import { prisma } from '@server/prisma';
 import { hashPassword, generateToken } from '@server/utils/auth';
 import { getUserPermissions } from '@server/middleware/rbac';
 import { createDefaultRoles } from '@server/utils/defaultRoles';
+import { createRefreshToken } from '@server/backend/token';
+import { isMobileClient } from '@server/backend/mobileClient';
 
 export async function POST(request: NextRequest) {
   try {
+    const mobileClient = isMobileClient(request);
     const body = await request.json();
     const { email, password, firstName, lastName, shopName, shopAddress, heroTitle, heroSubtitle, primaryColor } = body;
 
@@ -98,6 +101,13 @@ export async function POST(request: NextRequest) {
     // Get user permissions
     const permissions = await getUserPermissions(result.user.id, result.shop.id);
 
+    // The established browser signup response remains unchanged. Native
+    // clients receive a refresh token only after explicitly identifying
+    // themselves with X-SupaShop-Client: mobile.
+    const mobileRefreshToken = mobileClient
+      ? await createRefreshToken(result.user.id)
+      : null;
+
     // Return response
     const response = {
       user: {
@@ -114,6 +124,10 @@ export async function POST(request: NextRequest) {
           permissions,
         },
       ],
+      ...(mobileRefreshToken && {
+        refreshToken: mobileRefreshToken.token,
+        refreshTokenExpiresAt: mobileRefreshToken.expiresAt.toISOString(),
+      }),
     };
 
     return NextResponse.json(response, { status: 201 });

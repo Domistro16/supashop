@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { comparePassword, generateToken } from '@server/utils/auth';
 import { createRefreshToken } from '@server/backend/token';
+import { isMobileClient } from '@server/backend/mobileClient';
 import { cookies } from 'next/headers';
 
 export async function POST(request: NextRequest) {
   try {
+    const mobileClient = isMobileClient(request);
     const body = await request.json();
     const { email, password } = body;
 
@@ -69,16 +71,19 @@ export async function POST(request: NextRequest) {
     // Create refresh token
     const { token: refreshToken, expiresAt } = await createRefreshToken(user.id);
 
-    // Set refresh token cookie
-    const isProduction = process.env.NODE_ENV === 'production';
-    const cookieStore = await cookies();
-    cookieStore.set('refreshToken', refreshToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProduction,
-      maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
-      path: '/',
-    });
+    // Browser clients retain the existing httpOnly cookie flow. A native
+    // client opts in explicitly and receives its token in the response below.
+    if (!mobileClient) {
+      const isProduction = process.env.NODE_ENV === 'production';
+      const cookieStore = await cookies();
+      cookieStore.set('refreshToken', refreshToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isProduction,
+        maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
+        path: '/',
+      });
+    }
 
     // Format shops with roles and permissions
     const shops = staffShops.map((staffShop) => ({
@@ -97,6 +102,10 @@ export async function POST(request: NextRequest) {
       },
       token,
       shops,
+      ...(mobileClient && {
+        refreshToken,
+        refreshTokenExpiresAt: expiresAt.toISOString(),
+      }),
     };
 
     return NextResponse.json(response, { status: 200 });

@@ -1,0 +1,35 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+  }
+  dependencies {
+    classpath('com.android.tools.build:gradle')
+    classpath('com.facebook.react:react-native-gradle-plugin')
+    classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
+  }
+}
+
+allprojects {
+  repositories {
+    google()
+    mavenCentral()
+    maven { url 'https://www.jitpack.io' }
+  }
+}
+
+// Keep the app's large Android build intermediates off the source drive when a
+// separate build volume is supplied. React Native code generation on Windows
+// resolves generated schemas relative to each native module's source folder,
+// so node-module projects must stay on the same drive as node_modules.
+def supaShopExternalBuildDir = System.getenv("SUPASHOP_ANDROID_BUILD_DIR")
+if (supaShopExternalBuildDir) {
+  project(':app') {
+    buildDir = new File(supaShopExternalBuildDir, 'app')
+  }
+}
+
+apply plugin: "expo-root-project"
+apply plugin: "com.facebook.react.rootproject"

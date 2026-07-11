@@ -18,7 +18,7 @@ import {
 } from "../icons";
 import { useSidebar } from "../context/SidebarContext";
 import SidebarWidget from "./SidebarWidget";
-import { Network, ShoppingCart, Shield, Store, Award, Wallet, Building2, Receipt } from "lucide-react";
+import { Network, ShoppingCart, Shield, Store, Award, Wallet, Building2, Receipt, BarChart3 } from "lucide-react";
 
 type NavItem = {
   name: string;
@@ -40,26 +40,35 @@ const navItems: NavItem[] = [
     subItems: [{ name: "Home", path: "/dashboard", pro: false, hidden: false }],
   },
   {
+    icon: <ShoppingCart />,
+    name: "Products",
+    path: "/products",
+    subItems: [
+      { name: "Product List", path: "/products", pro: false, hidden: false },
+      { name: "Add Product", path: "/products/add", pro: false, hidden: false },
+    ],
+  },
+  {
+    icon: <Receipt />,
+    name: "Transactions",
+    path: "/sales",
+  },
+  {
+    icon: <BarChart3 />,
+    name: "Reports",
+    path: "/reports/sales",
+  },
+  {
     icon: <CalenderIcon />,
     name: "Calendar",
     path: "/calendar",
   },
   {
-    icon: <ShoppingCart />,
-    name: "Inventory",
-    path: "/e-commerce",
-    subItems: [
-      { name: "Products", path: "/products", pro: false, hidden: false },
-      { name: "Transaction", path: "/sales", pro: false, hidden: false },
-      { name: "Add Product", path: "/products/add", pro: false, hidden: false },
-    ],
-  },
-  {
     icon: <Network />,
-    name: "Staffs",
+    name: "Staff",
     path: "/staff",
     subItems: [
-      { name: "Staffs", path: "/staff", pro: false, hidden: false },
+      { name: "Team Members", path: "/staff", pro: false, hidden: false },
       {
         name: "Sent Invites",
         path: "/staff/invites",
@@ -108,11 +117,6 @@ const navItems: NavItem[] = [
     icon: <Store />,
     name: "Online Store",
     path: "/dashboard/shop-settings",
-  },
-  {
-    icon: <UserCircleIcon />,
-    name: "User Profile",
-    path: "/profile",
   }
 ];
 
@@ -162,7 +166,18 @@ const AppSidebar: React.FC = () => {
 
   // const isActive = (path: string) => location.pathname === path;
   const isActive = useCallback(
-    (path: string) => location.pathname === path,
+    (path: string) => {
+      if (path === "/dashboard") return location.pathname === path;
+      return location.pathname === path || location.pathname.startsWith(`${path}/`);
+    },
+    [location.pathname]
+  );
+
+  const isDropdownActive = useCallback(
+    (path: string) => {
+      if (path === "/products" || path === "/staff") return location.pathname === path;
+      return location.pathname === path || location.pathname.startsWith(`${path}/`);
+    },
     [location.pathname]
   );
 
@@ -174,7 +189,7 @@ const AppSidebar: React.FC = () => {
       items.forEach((nav, index) => {
         if (nav.subItems) {
           nav.subItems.forEach((subItem) => {
-            if (location.pathname === subItem.path) {
+            if (isActive(subItem.path)) {
               matchedSubmenu = {
                 type: menuType as "main",
                 index,
@@ -198,7 +213,7 @@ const AppSidebar: React.FC = () => {
       }
       return matchedSubmenu;
     });
-  }, [location.pathname]);
+  }, [location.pathname, isActive]);
 
   useEffect(() => {
     if (openSubmenu !== null) {
@@ -300,7 +315,7 @@ const AppSidebar: React.FC = () => {
                   <li key={subItem.name}>
                     <Link
                       href={subItem.path}
-                      className={`menu-dropdown-item ${isActive(subItem.path)
+                      className={`menu-dropdown-item ${isDropdownActive(subItem.path)
                         ? "menu-dropdown-item-active"
                         : "menu-dropdown-item-inactive"
                         }`}
@@ -309,7 +324,7 @@ const AppSidebar: React.FC = () => {
                       <span className="flex items-center gap-1 ml-auto">
                         {subItem.new && (
                           <span
-                            className={`ml-auto ${isActive(subItem.path)
+                            className={`ml-auto ${isDropdownActive(subItem.path)
                               ? "menu-dropdown-badge-active"
                               : "menu-dropdown-badge-inactive"
                               } menu-dropdown-badge`}
@@ -319,7 +334,7 @@ const AppSidebar: React.FC = () => {
                         )}
                         {subItem.pro && (
                           <span
-                            className={`ml-auto ${isActive(subItem.path)
+                            className={`ml-auto ${isDropdownActive(subItem.path)
                               ? "menu-dropdown-badge-active"
                               : "menu-dropdown-badge-inactive"
                               } menu-dropdown-badge`}
