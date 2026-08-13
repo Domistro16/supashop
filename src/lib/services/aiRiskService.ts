@@ -5,6 +5,7 @@
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { prisma } from '@server/prisma';
+import { GEMINI_MODEL } from './gemini';
 import {
     detectHighDiscounts,
     calculateStaffRiskScores,
@@ -16,7 +17,7 @@ import {
 
 // Initialize Gemini AI
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
 // Simple cache
 interface CacheEntry {

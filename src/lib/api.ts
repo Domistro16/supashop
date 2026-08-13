@@ -55,6 +55,7 @@ export interface Product {
   barcode?: string | null;
   packSize?: number;
   packName?: string | null;
+  packPrice?: string | number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -79,6 +80,11 @@ export interface Sale {
     saleId: string;
     productId: string;
     quantity: number;
+    unitMode?: 'piece' | 'pack' | null;
+    packQuantity?: number | null;
+    packSize?: number | null;
+    packName?: string | null;
+    packPrice?: string | number | null;
     price: string | number;
     product?: {
       id: string;
@@ -105,6 +111,11 @@ export interface SaleItem {
   saleId: string;
   productId: string;
   quantity: number;
+  unitMode?: 'piece' | 'pack' | null;
+  packQuantity?: number | null;
+  packSize?: number | null;
+  packName?: string | null;
+  packPrice?: string | number | null;
   price: string | number;
   product?: {
     id: string;
@@ -377,6 +388,7 @@ export const products = {
     barcode?: string | null;
     packSize?: number;
     packName?: string | null;
+    packPrice?: number | null;
   }): Promise<Product> => {
     return apiCall('/products', {
       method: 'POST',
@@ -394,6 +406,7 @@ export const products = {
     barcode?: string | null;
     packSize?: number;
     packName?: string | null;
+    packPrice?: number | null;
   }): Promise<Product> => {
     return apiCall(`/products/${id}`, {
       method: 'PUT',
@@ -438,7 +451,7 @@ export const sales = {
   },
 
   create: async (data: {
-    items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number }>;
+    items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number }>;
     totalAmount: number;
     customerId?: string;
     paymentType?: 'full' | 'installment';

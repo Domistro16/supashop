@@ -126,24 +126,34 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validate products exist and have sufficient stock
+    // Validate products exist and have sufficient stock. Group product lines so a
+    // piece line plus a crate line cannot oversell the same product.
+    const requestedByProduct = new Map<string, number>();
     for (const item of items) {
+      const quantity = Math.floor(Number(item.quantity));
+      if (!Number.isFinite(quantity) || quantity < 1) {
+        return NextResponse.json({ error: 'Every item needs a positive whole-number quantity' }, { status: 400 });
+      }
+      requestedByProduct.set(item.productId, (requestedByProduct.get(item.productId) || 0) + quantity);
+    }
+
+    for (const [productId, requestedQuantity] of requestedByProduct) {
       const product = await prisma.product.findFirst({
         where: {
-          id: item.productId,
+          id: productId,
           shopId,
         },
       });
 
       if (!product) {
         return NextResponse.json({
-          error: `Product ${item.productId} not found`,
+          error: `Product ${productId} not found`,
         }, { status: 404 });
       }
 
-      if (!fromOfflineSync && product.stock < item.quantity) {
+      if (!fromOfflineSync && product.stock < requestedQuantity) {
         return NextResponse.json({
-          error: `Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${item.quantity}`,
+          error: `Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${requestedQuantity}`,
         }, { status: 400 });
       }
     }
@@ -213,15 +223,27 @@ export async function POST(request: NextRequest) {
         // Fetch current cost price to snapshot it
         const currentProduct = await tx.product.findUnique({
           where: { id: item.productId },
-          select: { costPrice: true }
+          select: { price: true, costPrice: true, packSize: true, packName: true, packPrice: true }
         });
+        const requestedPackQuantity = Math.floor(Number(item.packQuantity));
+        const isPackSale = item.unitMode === 'pack'
+          && Number.isFinite(requestedPackQuantity)
+          && requestedPackQuantity > 0
+          && Number(item.quantity) >= requestedPackQuantity * Math.max(1, currentProduct?.packSize || 1);
 
         await tx.saleItem.create({
           data: {
             saleId: newSale.id,
             productId: item.productId,
             quantity: item.quantity,
-            price: item.price,
+            unitMode: isPackSale ? 'pack' : 'piece',
+            packQuantity: isPackSale ? requestedPackQuantity : null,
+            packSize: isPackSale ? Math.max(1, currentProduct?.packSize || 1) : null,
+            packName: isPackSale ? currentProduct?.packName || null : null,
+            packPrice: isPackSale ? currentProduct?.packPrice || null : null,
+            // The server is the pricing authority. This keeps the receipt and
+            // saved sale independent of a stale or manipulated POS browser.
+            price: currentProduct?.price ?? item.price,
             costPrice: currentProduct?.costPrice || 0, // Snapshot current cost
             discountPercent: item.discountPercent || 0,
           },
@@ -270,6 +292,10 @@ export async function POST(request: NextRequest) {
         include: { installments: { orderBy: { createdAt: 'asc' } } },
       });
     });
+
+    if (!sale) {
+      return NextResponse.json({ error: 'Failed to create sale' }, { status: 500 });
+    }
 
     // Update customer stats if customer was provided
     if (customerId) {

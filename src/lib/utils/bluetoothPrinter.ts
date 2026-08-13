@@ -23,7 +23,7 @@ export type ReceiptPayload = {
     orderId: string;
     cashier?: string;
     customerName?: string;
-    items: { name: string; quantity: number; unitPrice: number; lineTotal: number }[];
+    items: { name: string; quantity: number; quantityLabel?: string; unitPrice: number; lineTotal: number }[];
     total: number;
     amountPaid?: number;
     outstandingBalance?: number;
@@ -123,8 +123,13 @@ function buildReceipt(payload: ReceiptPayload): Uint8Array {
     line('-'.repeat(width));
 
     for (const item of payload.items) {
+        if (item.quantityLabel) {
+            line(item.name.slice(0, width));
+            line(padRight(`  ${item.quantityLabel}`, width - priceCol) + padLeft(formatNaira(item.lineTotal), priceCol));
+            continue;
+        }
         const nameLine = padRight(item.name, nameCol);
-        const qtyLine = padLeft(String(item.quantity), qtyCol);
+        const qtyLine = padLeft(item.quantityLabel || String(item.quantity), qtyCol);
         const amtLine = padLeft(formatNaira(item.lineTotal), priceCol);
         line(nameLine + qtyLine + amtLine);
     }

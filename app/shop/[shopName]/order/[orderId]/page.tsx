@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import OrderPickupQrCard from '@/components/orders/OrderPickupQrCard';
+import { formatSaleQuantity, getSaleLineTotal, getSaleUnitPrice } from '@/lib/utils/saleUnits';
 
 interface PageProps {
     params: Promise<{ shopName: string; orderId: string }>;
@@ -194,11 +195,11 @@ export default async function OrderPage({ params }: PageProps) {
                             <div>
                                 <p className="font-medium text-gray-900 dark:text-white">{item.product.name}</p>
                                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                                    Qty: {item.quantity} × {formatPrice(Number(item.price))}
+                                    {formatSaleQuantity(item)} × {formatPrice(getSaleUnitPrice(item))} / {item.unitMode === 'pack' ? (item.packName || 'pack') : 'pc'}
                                 </p>
                             </div>
                             <p className="font-medium text-gray-900 dark:text-white">
-                                {formatPrice(Number(item.price) * item.quantity)}
+                                {formatPrice(getSaleLineTotal(item))}
                             </p>
                         </div>
                     ))}

@@ -19,6 +19,7 @@ type PaymentMethod = 'cash' | 'bank_transfer' | 'card';
 export default function QuickSell({ product, onClose, onSuccess }: QuickSellProps) {
   const packSize = Math.max(1, Number((product as any).packSize) || 1);
   const packName = (product as any).packName as string | null | undefined;
+  const packPrice = (product as any).packPrice != null ? Number((product as any).packPrice) : null;
   const hasPack = packSize > 1;
 
   const [unitMode, setUnitMode] = useState<'piece' | 'pack'>('piece');
@@ -62,7 +63,9 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
       .catch(() => {});
   }, [selectedCustomer, loyaltySettings]);
 
-  const subtotal = totalPieces * Number(product.price);
+  const subtotal = unitMode === 'pack'
+    ? quantity * (packPrice ?? (packSize * Number(product.price))) + extraPieces * Number(product.price)
+    : totalPieces * Number(product.price);
   const customerPoints = selectedCustomer?.loyaltyPoint?.points ?? 0;
   const nairaPerPoint = loyaltySettings?.nairaPerPoint ?? 0;
   const redemptionEnabled = !!(loyaltySettings?.enabled && selectedCustomer && customerPoints > 0 && nairaPerPoint > 0);
@@ -149,6 +152,8 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
           product: product.id,
           quantity: totalPieces,
           unitCost: Number(product.price),
+          unitMode,
+          ...(unitMode === 'pack' ? { packQuantity: quantity, packSize, packName, packPrice } : {}),
         }],
         selectedCustomer?.id,
         paymentType === 'full'
@@ -242,7 +247,7 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
 
   const modalContent = (
     <div
-      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[100000]"
       onClick={(e) => {
         e.stopPropagation();
         if (e.target === e.currentTarget && !loading) onClose();
@@ -286,6 +291,7 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
                     }`}
                 >
                   {packName ? `${packName} of ${packSize}` : `Pack of ${packSize}`}
+                  {packPrice != null && <span className="block text-xs font-normal opacity-80">{formatCurrency(packPrice)}</span>}
                 </button>
               </div>
             </div>

@@ -8,9 +8,10 @@
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { prisma } from '@server/prisma';
+import { GEMINI_MODEL } from './gemini';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
 const formatNaira = (n: number) =>
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(n);

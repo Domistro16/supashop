@@ -50,6 +50,7 @@ export type Product = {
   barcode?: string | null;
   packSize?: number;
   packName?: string | null;
+  packPrice?: string | number | null;
 };
 
 const formSchema = z.object({
@@ -67,6 +68,9 @@ const formSchema = z.object({
   }),
   cost_price: z.string().optional(),
   barcode: z.string().optional(),
+  pack_size: z.number().int().min(1).default(1),
+  pack_name: z.string().optional(),
+  pack_price: z.string().optional(),
 });
 
 export const columns: ColumnDef<Product>[] = [
@@ -265,6 +269,9 @@ export const columns: ColumnDef<Product>[] = [
           price: product.price,
           cost_price: product.costPrice || "",
           barcode: product.barcode || "",
+          pack_size: product.packSize || 1,
+          pack_name: product.packName || "",
+          pack_price: product.packPrice?.toString() || "",
         },
       });
 
@@ -278,6 +285,9 @@ export const columns: ColumnDef<Product>[] = [
             price: product.price,
             cost_price: product.costPrice || "",
             barcode: product.barcode || "",
+            pack_size: product.packSize || 1,
+            pack_name: product.packName || "",
+            pack_price: product.packPrice?.toString() || "",
           });
         }
       }, [isOpen, product, form]);
@@ -291,6 +301,9 @@ export const columns: ColumnDef<Product>[] = [
             price: parseFloat(values.price),
             costPrice: values.cost_price ? parseFloat(values.cost_price) : undefined,
             barcode: values.barcode?.trim() || null,
+            packSize: values.pack_size,
+            packName: values.pack_name?.trim() || null,
+            packPrice: values.pack_price ? parseFloat(values.pack_price) : null,
           });
           toast.success("Product updated successfully");
           closeModal();
@@ -417,6 +430,17 @@ export const columns: ColumnDef<Product>[] = [
                           </FormItem>
                         )}
                       />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 rounded-md border border-dashed border-gray-300 dark:border-gray-700 p-4">
+                      <FormField control={form.control} name="pack_size" render={({ field }) => (
+                        <FormItem><FormLabel>Pieces per pack</FormLabel><FormControl><Input type="number" min={1} step={1} value={field.value || 1} onChange={(e) => field.onChange(Math.max(1, parseInt(e.target.value) || 1))} /></FormControl><FormMessage /></FormItem>
+                      )} />
+                      <FormField control={form.control} name="pack_name" render={({ field }) => (
+                        <FormItem><FormLabel>Pack name</FormLabel><FormControl><Input placeholder="crate, carton..." {...field} value={field.value || ""} /></FormControl><FormMessage /></FormItem>
+                      )} />
+                      <FormField control={form.control} name="pack_price" render={({ field }) => (
+                        <FormItem><FormLabel>Wholesale pack price</FormLabel><FormControl><Input type="number" min={1} step="0.01" placeholder="Optional" {...field} value={field.value || ""} /></FormControl><FormMessage /></FormItem>
+                      )} />
                     </div>
                     <FormField
                       control={form.control}

@@ -29,29 +29,56 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
         }
 
-        // 2. Validate Items & Calculate Total (Safety check)
+        // 2. Validate Items & Calculate Total (server prices and stock are authoritative)
         let totalAmount = 0;
         const saleItemsData = [];
+        const requestedByProduct = new Map<string, number>();
 
         for (const item of items) {
-            const product = await prisma.product.findUnique({
-                where: { id: item.productId }
+            const quantity = Math.floor(Number(item.quantity));
+            if (!item?.productId || !Number.isFinite(quantity) || quantity < 1) {
+                return NextResponse.json({ error: 'Every item needs a positive whole-number quantity' }, { status: 400 });
+            }
+
+            const product = await prisma.product.findFirst({
+                where: { id: item.productId, shopId: shop.id }
             });
 
-            if (!product) continue;
+            if (!product) {
+                return NextResponse.json({ error: 'A product in this cart is no longer available' }, { status: 400 });
+            }
+
+            const requestedQuantity = (requestedByProduct.get(product.id) || 0) + quantity;
+            if (requestedQuantity > product.stock) {
+                return NextResponse.json({ error: `Insufficient stock for ${product.name}. Available: ${product.stock}` }, { status: 400 });
+            }
+            requestedByProduct.set(product.id, requestedQuantity);
 
             // Simple validation: Ensure price matches DB (optional, but safer)
             // For now, trusting client price IS NOT SAFE strictly but acceptable for MVP if we verify later.
             // Better: Use DB price.
             const price = Number(product.price);
-            const quantity = item.quantity;
-            const subtotal = price * quantity;
+            const requestedPackQuantity = Math.floor(Number(item.packQuantity));
+            const isPackSale = item.unitMode === 'pack'
+                && Number.isFinite(requestedPackQuantity)
+                && requestedPackQuantity > 0
+                && quantity >= requestedPackQuantity * Math.max(1, product.packSize);
+            const packagedPieces = isPackSale ? requestedPackQuantity * product.packSize : 0;
+            const packPrice = product.packPrice == null ? price * product.packSize : Number(product.packPrice);
+            const subtotal = isPackSale
+                ? requestedPackQuantity * packPrice + (quantity - packagedPieces) * price
+                : price * quantity;
 
             totalAmount += subtotal;
 
             saleItemsData.push({
                 productId: product.id,
                 quantity: quantity,
+                unitMode: isPackSale ? 'pack' : 'piece',
+                packQuantity: isPackSale ? requestedPackQuantity : null,
+                packSize: isPackSale ? product.packSize : null,
+                packName: isPackSale ? product.packName : null,
+                packPrice: isPackSale ? packPrice : null,
                 price: price, // Store unit price at time of sale
                 discountPercent: 0
             });

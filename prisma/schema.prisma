@@ -206,6 +206,7 @@ model Product {
   barcode            String?
   packSize           Int                 @default(1) @map("pack_size")
   packName           String?             @map("pack_name")
+  packPrice          Decimal?            @map("pack_price") @db.Decimal(10, 2)
   originProductId    String?             @map("origin_product_id")
   shop               Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
   supplier           Supplier?           @relation(fields: [supplierId], references: [id])
@@ -270,6 +271,11 @@ model SaleItem {
   saleId          String  @map("sale_id")
   productId       String  @map("product_id")
   quantity        Int
+  unitMode        String? @map("unit_mode")
+  packQuantity    Int?    @map("pack_quantity")
+  packSize        Int?    @map("pack_size")
+  packName        String? @map("pack_name")
+  packPrice       Decimal? @map("pack_price") @db.Decimal(10, 2)
   price           Decimal @db.Decimal(10, 2)
   costPrice       Decimal @default(0) @map("cost_price") @db.Decimal(10, 2)
   discountPercent Decimal @default(0) @map("discount_percent") @db.Decimal(5, 2)

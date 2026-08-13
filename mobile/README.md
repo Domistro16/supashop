@@ -1,41 +1,66 @@
 # SupaShop Mobile
 
-This is the standalone Expo/React Native replica of the SupaShop web app. It is intentionally isolated in `mobile/`; nothing in the web interface was removed or replaced.
+This is the standalone Expo/React Native version of the SupaShop web app. It uses the existing Next.js API and does not ship mock data or a fallback backend.
 
-Every screen reads and writes through the existing Next.js API. The app does not ship mock data or a fallback API.
+## Configure locally
 
-## Configure
-
-Copy `.env.example` to `.env` and set the public HTTPS origin for the existing deployed web app:
+Copy `.env.example` to `.env` and set the HTTPS origin of the deployed web app:
 
 ```env
 EXPO_PUBLIC_API_URL=https://app.example.com
 ```
 
-Do not append `/api`. The client adds it automatically. A physical device cannot use `localhost` for the server running on your development computer; use a reachable HTTPS host or your computer's LAN address for local development.
+Do not append `/api`; the mobile client adds it. A physical device cannot use `localhost`, so use a reachable HTTPS hostname or a LAN address for local development.
+
+## Expo / EAS environment values
+
+The linked EAS project is `domistros-team/supashop`. In the Expo dashboard open **Project settings → Environment variables → Add variable**, then create this project-wide value for each environment:
+
+| Environment | `EXPO_PUBLIC_API_URL` value |
+| --- | --- |
+| development | Reachable development or staging SupaShop origin |
+| preview | Staging origin for internal APK testers |
+| production | Live SupaShop origin |
+
+Use only an origin such as `https://app.yourdomain.com`, never `/api`. Set the visibility to **Plain text**: all `EXPO_PUBLIC_` values are embedded in the installed app and therefore must never contain a database URL, service-role key, Paystack secret, or any other secret.
+
+The equivalent CLI workflow, from `mobile/`, is:
+
+```bash
+eas login
+eas env:create --name EXPO_PUBLIC_API_URL --value https://staging.yourdomain.com --environment preview --visibility plaintext
+eas env:create --name EXPO_PUBLIC_API_URL --value https://app.yourdomain.com --environment production --visibility plaintext
+eas env:list --environment production
+eas env:pull --environment development --path .env
+eas build --platform android --profile preview
+eas build --platform android --profile production
+```
+
+Changing the URL requires a new app build (and a new EAS Update bundle if updates are enabled); it cannot change an already-installed app.
 
 ## Run
 
 ```bash
 cd mobile
-cmd /c npm install
-cmd /c npm run start
+npm install
+npm run start
 ```
 
-Then open the project in an Android/iOS simulator or a development build. The app includes:
+### Use E: for mobile build caches
 
-- Secure staff sessions with bearer-token and selected-shop handling.
-- Mobile refresh-token support through the web API's `X-SupaShop-Client: mobile` contract.
-- Dashboard, products, barcode scanning, POS sales, sales payments, reports, calendar, customers, suppliers, staff, roles, purchasing, loyalty, debtors, expenses, branches, online-store controls, onboarding, and profile screens.
-- Customer storefront catalog, cart, checkout, customer account/orders, and payment proof uploads.
+This project is configured to store npm downloads in `E:\SupaShopCache\npm`. Before installing dependencies or running a local Android build, run the helper in the same PowerShell window:
 
-The native visual system mirrors the web app's Outfit font, SupaShop brand palette, cards, light/dark surfaces, spacing, radius, status colors, and navigation hierarchy.
+```powershell
+cd C:\Users\USER\supashop\mobile
+. .\scripts\use-e-drive.ps1
+npm install
+npx expo run:android
+```
 
-## Backend additions included
+It also puts Gradle and Android build caches on `E:` for that shell session. Cloud EAS builds still run on Expo's servers; download the finished APK/AAB to any folder on `E:`, for example `E:\SupaShopBuilds`.
 
-The web API was extended without removing web behavior so the native app can remain API-only:
+The application supports staff sessions, active-shop access, product and barcode workflows, POS sales, sales payments, reporting, CRM, suppliers, staff, purchase orders, loyalty, expenses, branches, online-store controls, and the customer storefront.
 
-- Mobile-only refresh-token responses for sign-in, sign-up, refresh, and logout.
-- Public storefront catalog data (only safe in-stock product fields).
-- Customer-authorized order details and a public guest-order detail route matching the existing public web checkout behavior.
-- Standard bearer-token verification for owner-only shop settings and featured-product endpoints.
+## Wholesale / retail support
+
+Products carry a retail piece price plus optional pieces-per-pack, pack name, and wholesale pack price. Admin sales and customer storefront checkout save the unit choice and use server-authoritative pricing. Receipts and order details retain the pack label and price.

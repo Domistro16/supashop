@@ -13,6 +13,9 @@ interface ProductCardProps {
         price: number;
         stock: number;
         categoryName?: string | null;
+        packSize?: number;
+        packName?: string | null;
+        packPrice?: number | null;
     };
 }
 
@@ -20,16 +23,28 @@ export default function ProductCard({ product }: ProductCardProps) {
     const { addItem } = useCart();
     const isOutOfStock = product.stock <= 0;
 
-    const handleAddToCart = () => {
+    const packSize = Math.max(1, product.packSize || 1);
+    const hasPack = packSize > 1;
+
+    const handleAddToCart = (unitMode: 'piece' | 'pack') => {
         if (isOutOfStock) return;
 
+        const quantity = unitMode === 'pack' ? packSize : 1;
+
         addItem({
-            id: product.id,
+            id: `${product.id}:${unitMode}`,
+            productId: product.id,
             name: product.name,
             price: product.price,
-            quantity: 1,
+            quantity,
+            unitMode,
+            unitQuantity: 1,
+            packSize,
+            packName: product.packName,
+            packPrice: product.packPrice,
+            stock: product.stock,
         });
-        toast.success(`${product.name} added to cart`);
+        toast.success(`${unitMode === 'pack' ? `${product.packName || 'pack'} of ${packSize}` : 'Piece'} of ${product.name} added to cart`);
     };
 
     const formatPrice = (price: number) => {
@@ -75,16 +90,17 @@ export default function ProductCard({ product }: ProductCardProps) {
                         {formatPrice(product.price)}
                     </p>
 
-                    <Button
-                        size="sm"
-                        onClick={handleAddToCart}
-                        disabled={isOutOfStock}
-                        className="h-9 px-3 rounded-lg shadow-sm"
-                    >
+                    <Button size="sm" onClick={() => handleAddToCart('piece')} disabled={isOutOfStock} className="h-9 px-3 rounded-lg shadow-sm">
                         <Plus className="w-4 h-4 mr-1" />
-                        <span className="hidden sm:inline">Add</span>
+                        <span className="hidden sm:inline">Piece</span>
                     </Button>
                 </div>
+
+                {hasPack && (
+                    <Button variant="outline" size="sm" onClick={() => handleAddToCart('pack')} disabled={product.stock < packSize} className="mt-2 h-8 w-full text-xs dark:border-gray-600">
+                        <Plus className="mr-1 h-3.5 w-3.5" /> {product.packName || 'Pack'} of {packSize} · {formatPrice(product.packPrice ?? product.price * packSize)}
+                    </Button>
+                )}
 
                 {/* Stock indicator */}
                 {!isOutOfStock && (

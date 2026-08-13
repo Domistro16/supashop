@@ -14,6 +14,7 @@ import { toast } from "react-hot-toast";
 import { Share2, MessageCircle, X } from "lucide-react";
 import { waLink, receiptMessage, paymentVerifiedMessage } from "@/lib/utils/whatsapp";
 import BluetoothPrintButton from "@/components/printer/BluetoothPrintButton";
+import { formatSaleQuantity, getSaleLineTotal, getSaleUnitPrice } from "@/lib/utils/saleUnits";
 
 // ... (existing code)
 
@@ -201,7 +202,7 @@ export default function Single({
       if (data.length > 0) {
         let totalAmount = 0;
         for (const item of data) {
-          const subtotal = item.unitCost * item.quantity;
+          const subtotal = getSaleLineTotal(item);
           const discount = item.discountPercent ?? 0;
           const discountAmount = (subtotal * discount) / 100;
           totalAmount += (subtotal - discountAmount);
@@ -235,7 +236,7 @@ export default function Single({
 
     text += `*ITEMS*\n`;
     items.forEach(item => {
-      text += `${item.product} (x${item.quantity}) - ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(item.unitCost * item.quantity)}\n`;
+      text += `${item.product} (${formatSaleQuantity(item)}) - ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(getSaleLineTotal(item))}\n`;
     });
 
     text += `\n----------------\n`;
@@ -402,7 +403,8 @@ export default function Single({
                 items: items.map((it) => ({
                   name: it.product,
                   quantity: it.quantity,
-                  lineTotal: it.unitCost * it.quantity,
+                  quantityLabel: formatSaleQuantity(it),
+                  lineTotal: getSaleLineTotal(it),
                 })),
                 total,
                 amountPaid: Number(activeSale.amount_paid || 0),
@@ -435,8 +437,9 @@ export default function Single({
                 items: (items || []).map((it) => ({
                   name: it.product,
                   quantity: it.quantity,
+                  quantityLabel: formatSaleQuantity(it),
                   unitPrice: it.unitCost,
-                  lineTotal: it.unitCost * it.quantity,
+                  lineTotal: getSaleLineTotal(it),
                 })),
                 total,
                 amountPaid: Number(activeSale.amount_paid || 0),
@@ -503,7 +506,7 @@ export default function Single({
           <tbody>
             {items?.map((item, index) => {
               const discount = item.discountPercent ?? 0;
-              const subtotal = item.unitCost * item.quantity;
+              const subtotal = getSaleLineTotal(item);
               const discountAmount = (subtotal * discount) / 100;
               const totalLine = subtotal - discountAmount;
 
@@ -513,8 +516,10 @@ export default function Single({
                     <div className="font-bold">{item.product}</div>
                     {discount > 0 && <div className="text-[10px] italic">Disc: {discount}%</div>}
                   </td>
-                  <td className="py-1 text-center align-top">{item.quantity}</td>
-                  <td className="py-1 text-right align-top">{item.unitCost.toLocaleString()}</td>
+                  <td className="py-1 text-center align-top">{formatSaleQuantity(item)}</td>
+                  <td className="py-1 text-right align-top">
+                    {getSaleUnitPrice(item).toLocaleString()}/{item.unitMode === 'pack' ? (item.packName || 'pack') : 'pc'}
+                  </td>
                   <td className="py-1 text-right align-top font-bold">{totalLine.toLocaleString()}</td>
                 </tr>
               );

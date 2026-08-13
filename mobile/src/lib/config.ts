@@ -4,7 +4,7 @@ export const hasApiConfiguration = Boolean(configuredOrigin);
 
 export class ApiConfigurationError extends Error {
   constructor() {
-    super('EXPO_PUBLIC_API_URL is not configured. Add the deployed SupaShop origin to mobile/.env.');
+    super('EXPO_PUBLIC_API_URL is not configured. Add the deployed SupaShop origin to mobile/.env for local development and to the preview EAS environment for cloud builds.');
     this.name = 'ApiConfigurationError';
   }
 }
@@ -20,4 +20,9 @@ export function getApiBaseUrl(): string {
 export function getWebAssetUrl(path: string): string {
   const safePath = path.startsWith('/') ? path : `/${path}`;
   return `${getApiOrigin()}${safePath}`;
+}
+
+/** The public web storefront is the customer-facing source of truth. */
+export function getStorefrontUrl(shopName: string): string {
+  return `${getApiOrigin()}/shop/${encodeURIComponent(shopName.trim())}`;
 }

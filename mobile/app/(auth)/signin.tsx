@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { LockKeyhole, Store } from 'lucide-react-native';
+import { LockKeyhole } from 'lucide-react-native';
 import { hasApiConfiguration } from '@/lib/config';
 import { useAuth } from '@/providers/AuthProvider';
 import { useTheme } from '@/providers/ThemeProvider';
@@ -33,7 +33,7 @@ export default function SignInScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen contentStyle={styles.content}>
-        <View style={styles.hero}><View style={[styles.logo, { backgroundColor: theme.brand }]}><Store color="#fff" size={28} /></View><AppText style={[type.display, { color: theme.text, textAlign: 'center' }]}>Welcome back</AppText><AppText style={{ color: theme.textMuted, textAlign: 'center' }}>Sign in to manage your shop from anywhere.</AppText></View>
+        <View style={styles.hero}><Image source={require('../../assets/supashop-logo.png')} style={styles.logo} accessibilityLabel="SupaShop" /><AppText style={[type.display, { color: theme.text, textAlign: 'center' }]}>Welcome back</AppText><AppText style={{ color: theme.textMuted, textAlign: 'center' }}>Sign in to manage your shop from anywhere.</AppText></View>
         <Card style={{ gap: 16 }}>
           {!hasApiConfiguration ? <View style={[styles.notice, { backgroundColor: theme.warningSoft }]}><LockKeyhole size={18} color={theme.warning} /><AppText style={[type.bodyMedium, { color: theme.warning, flex: 1 }]}>Set EXPO_PUBLIC_API_URL in mobile/.env before connecting.</AppText></View> : null}
           <Input label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="you@example.com" editable={!loading} />
@@ -50,7 +50,7 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   content: { justifyContent: 'center', padding: space.xl, gap: 22 },
   hero: { alignItems: 'center', gap: 10, marginBottom: 8 },
-  logo: { width: 62, height: 62, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 62, height: 62, borderRadius: radius.xl },
   notice: { borderRadius: radius.md, padding: 12, flexDirection: 'row', gap: 8, alignItems: 'center' },
   link: { alignSelf: 'center', padding: 8 },
 });

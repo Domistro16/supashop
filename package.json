@@ -11,7 +11,10 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "test:wholesale-flow": "tsx scripts/test-wholesale-sale-flow.ts",
+    "test:mobile-wholesale-flow": "tsx scripts/test-mobile-wholesale-units.ts",
+    "test:mobile-catalogue-import": "tsx scripts/test-mobile-catalogue-import.ts"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.15",

@@ -4,6 +4,7 @@
     "slug": "supashop",
     "scheme": "supashop",
     "version": "1.0.0",
+    "icon": "./assets/supashop-logo.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [
@@ -32,6 +33,10 @@
     },
     "android": {
       "package": "com.supashop.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/supashop-logo.png",
+        "backgroundColor": "#ffffff"
+      },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"

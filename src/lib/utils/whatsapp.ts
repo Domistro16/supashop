@@ -35,7 +35,7 @@ export function receiptMessage(args: {
     shop: ShopBrand;
     customerName?: string | null;
     orderId: string;
-    items: { name: string; quantity: number; lineTotal: number }[];
+    items: { name: string; quantity: number; quantityLabel?: string; lineTotal: number }[];
     total: number;
     amountPaid?: number;
     outstandingBalance?: number;
@@ -50,6 +50,10 @@ export function receiptMessage(args: {
     lines.push('');
     lines.push('*Items*');
     for (const item of items) {
+        if (item.quantityLabel) {
+            lines.push(`- ${item.name} — ${item.quantityLabel} — ${formatCurrency(item.lineTotal)}`);
+            continue;
+        }
         lines.push(`• ${item.name} × ${item.quantity} — ${formatCurrency(item.lineTotal)}`);
     }
     lines.push('');

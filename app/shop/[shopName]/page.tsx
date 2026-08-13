@@ -151,7 +151,10 @@ export default async function ShopPage({ params, searchParams }: PageProps) {
                                     name: product.name,
                                     price: Number(product.price),
                                     categoryName: product.categoryName,
-                                    stock: product.stock
+                                    stock: product.stock,
+                                    packSize: product.packSize,
+                                    packName: product.packName,
+                                    packPrice: product.packPrice == null ? null : Number(product.packPrice),
                                 }}
                             />
                         ))}
@@ -204,7 +207,10 @@ export default async function ShopPage({ params, searchParams }: PageProps) {
                                         name: product.name,
                                         price: Number(product.price),
                                         categoryName: product.categoryName,
-                                        stock: product.stock
+                                        stock: product.stock,
+                                        packSize: product.packSize,
+                                        packName: product.packName,
+                                        packPrice: product.packPrice == null ? null : Number(product.packPrice),
                                     }}
                                 />
                             ))}

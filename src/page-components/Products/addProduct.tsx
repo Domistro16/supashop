@@ -150,6 +150,7 @@ const formSchema = z.object({
     error: "Pack size must be at least 1.",
   }).default(1),
   pack_name: z.string().optional(),
+  pack_price: z.string().optional(),
 });
 
 export default function AddProducts() {
@@ -174,6 +175,7 @@ export default function AddProducts() {
       barcode: "",
       pack_size: 1,
       pack_name: "",
+      pack_price: "",
     },
   });
 
@@ -190,6 +192,7 @@ export default function AddProducts() {
         values.barcode?.trim() || null,
         values.pack_size || 1,
         values.pack_name?.trim() || null,
+        values.pack_price ? parseFloat(values.pack_price) : null,
       );
 
       if (response) {
@@ -240,6 +243,7 @@ export default function AddProducts() {
         barcode: pendingFormValues.barcode?.trim() || null,
         packSize: pendingFormValues.pack_size || 1,
         packName: pendingFormValues.pack_name?.trim() || null,
+        packPrice: pendingFormValues.pack_price ? parseFloat(pendingFormValues.pack_price) : null,
       });
 
       setLoading(false);
@@ -501,6 +505,22 @@ export default function AddProducts() {
                     </FormControl>
                     <FormDescription>
                       Label shown in the sell screen
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="pack_price"
+                render={({ field }) => (
+                  <FormItem className="sm:col-span-2">
+                    <FormLabel>Wholesale price per pack <span className="text-gray-400 font-normal">(optional)</span></FormLabel>
+                    <FormControl>
+                      <Input type="number" min={1} step="0.01" placeholder="e.g. 4200" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormDescription>
+                      Charged for each full {form.watch("pack_name") || "pack"}; loose pieces still use the normal selling price.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

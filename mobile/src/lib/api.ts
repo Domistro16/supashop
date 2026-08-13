@@ -1,5 +1,7 @@
 import { getApiBaseUrl } from '@/lib/config';
 
+export { formatCompactNumber, formatCurrency, formatCurrencyExact } from '@/lib/format';
+
 export interface User {
   id: string;
   email: string;
@@ -45,6 +47,7 @@ export interface Product {
   barcode?: string | null;
   packSize?: number | null;
   packName?: string | null;
+  packPrice?: string | number | null;
   isFeatured?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +59,11 @@ export interface SaleItem {
   productId: string;
   quantity: number;
   price: string | number;
+  unitMode?: 'piece' | 'pack' | null;
+  packQuantity?: number | null;
+  packSize?: number | null;
+  packName?: string | null;
+  packPrice?: string | number | null;
   discountPercent?: number | null;
   product?: { id: string; name: string; costPrice?: string | number | null };
 }
@@ -441,7 +449,7 @@ export const api = {
   sales: {
     getAll: () => apiClient.request<Sale[]>('/sales', {}, { shop: true }),
     getById: (id: string) => apiClient.request<Sale>(`/sales/${id}`, {}, { shop: true }),
-    create: (data: { items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number }>; totalAmount: number; customerId?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; amountPaid?: number; notes?: string; installments?: Array<{ amount: number; paymentMethod: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; notes?: string }>; pointsRedeemed?: number }) => apiClient.request<Sale>('/sales', json(data), { shop: true }),
+    create: (data: { items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; packSize?: number; packName?: string | null; packPrice?: number | null }>; totalAmount: number; customerId?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; amountPaid?: number; notes?: string; installments?: Array<{ amount: number; paymentMethod: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; notes?: string }>; pointsRedeemed?: number }) => apiClient.request<Sale>('/sales', json(data), { shop: true }),
     items: (id: string) => apiClient.request<SaleItem[]>(`/sales/${id}/items`, {}, { shop: true }),
     installments: (id: string) => apiClient.request<Installment[]>(`/sales/${id}/installments`, {}, { shop: true }),
     recentItems: (limit = 10) => apiClient.request<SaleItem[]>(`/sales/recent-items?limit=${limit}`, {}, { shop: true }),
@@ -535,7 +543,7 @@ export const api = {
     orders: (shopName: string, token: string) => apiClient.request<{ orders: Sale[] }>(`/customer/orders?shopName=${encodeURIComponent(shopName)}`, { headers: { Authorization: `Bearer ${token}` } }, { auth: false }),
     order: (shopName: string, orderId: string, token: string) => apiClient.request<{ order: Sale }>(`/customer/orders/${encodeURIComponent(orderId)}?shopName=${encodeURIComponent(shopName)}`, { headers: { Authorization: `Bearer ${token}` } }, { auth: false }),
     publicOrder: (shopName: string, orderId: string) => apiClient.request<{ order: Sale }>(`/storefront/${encodeURIComponent(shopName)}/order/${encodeURIComponent(orderId)}`, {}, { auth: false }),
-    checkout: (data: { shopName: string; items: Array<{ productId: string; quantity: number }>; customerId?: string; customer?: { name: string; email?: string; phone: string }; note?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; amountPaid?: number }) => apiClient.request<{ success: boolean; orderId: string; paymentType?: string }>('/sales/online', json(data), { auth: false }),
+    checkout: (data: { shopName: string; items: Array<{ productId: string; quantity: number; unitMode?: 'piece' | 'pack'; packQuantity?: number }>; customerId?: string; customer?: { name: string; email?: string; phone: string }; note?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; amountPaid?: number }) => apiClient.request<{ success: boolean; orderId: string; paymentType?: string }>('/sales/online', json(data), { auth: false }),
     uploadProof: async (file: { uri: string; name: string; type: string }, orderId: string, installmentId?: string, token?: string) => {
       const form = new FormData();
       form.append('file', file as unknown as Blob);
@@ -544,11 +552,6 @@ export const api = {
       return apiClient.request<{ success: boolean; url: string }>('/upload', { method: 'POST', body: form, headers: token ? { Authorization: `Bearer ${token}` } : undefined }, { auth: false });
     },
   },
-};
-
-export const formatCurrency = (value: string | number | null | undefined) => {
-  const amount = Number(value || 0);
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 2 }).format(Number.isFinite(amount) ? amount : 0);
 };
 
 export const formatDate = (value?: string | null, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) => {

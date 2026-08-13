@@ -28,7 +28,6 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { useTheme } from '@/providers/ThemeProvider';
-import { getWebAssetUrl } from '@/lib/config';
 import { AppText, IconButton, OptionSheet } from '@/components/ui';
 import { font, radius, space, type } from '@/theme/tokens';
 
@@ -73,7 +72,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <View style={styles.headerLeading}>
           <IconButton label="Open navigation" onPress={() => setDrawerOpen(true)} icon={<Menu size={21} color={theme.text} />} />
           <Pressable accessibilityRole="button" onPress={() => setShopOpen(true)} style={({ pressed }) => [styles.shopButton, { borderColor: theme.border, backgroundColor: theme.surfaceMuted, opacity: pressed ? 0.74 : 1 }]}>
-            <View style={[styles.shopLogo, { backgroundColor: theme.brand }]}><Image source={{ uri: getWebAssetUrl('/logo.png') }} style={styles.logoImage} /></View>
+            <View style={[styles.shopLogo, { backgroundColor: '#fff' }]}><Image source={require('../../assets/supashop-logo.png')} style={styles.logoImage} /></View>
             <View style={{ maxWidth: 154 }}><AppText style={[type.label, { color: theme.textSubtle }]} numberOfLines={1}>ACTIVE SHOP</AppText><AppText style={[type.bodyMedium, { color: theme.text }]} numberOfLines={1}>{currentShop?.name || 'Choose a shop'}</AppText></View>
             <ChevronRight color={theme.textSubtle} size={16} style={{ transform: [{ rotate: '90deg' }] }} />
           </Pressable>
@@ -99,7 +98,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} onPress={() => setDrawerOpen(false)} />
           <View style={[styles.drawer, { backgroundColor: theme.surface, borderRightColor: theme.border }]}>
             <View style={[styles.drawerTop, { borderBottomColor: theme.border, paddingTop: insets.top + 14 }]}>
-              <View style={styles.brandMark}><View style={[styles.brandLogo, { backgroundColor: theme.brand }]}><Image source={{ uri: getWebAssetUrl('/logo.png') }} style={styles.logoImage} /></View><AppText style={[type.heading, { color: theme.text }]}>SupaShop</AppText></View>
+              <View style={styles.brandMark}><View style={[styles.brandLogo, { backgroundColor: '#fff' }]}><Image source={require('../../assets/supashop-logo.png')} style={styles.logoImage} /></View><AppText style={[type.heading, { color: theme.text }]}>SupaShop</AppText></View>
               <IconButton label="Close navigation" onPress={() => setDrawerOpen(false)} icon={<X size={20} color={theme.text} />} />
             </View>
             <ScrollView contentContainerStyle={styles.drawerScroll} showsVerticalScrollIndicator={false}>
@@ -129,7 +128,7 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: 8 },
   shopButton: { minHeight: 40, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   shopLogo: { height: 26, width: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  logoImage: { width: '76%', height: '76%', borderRadius: 6 },
+  logoImage: { width: '100%', height: '100%', borderRadius: 6 },
   content: { flex: 1 },
   drawer: { width: '83%', maxWidth: 320, height: '100%', borderRightWidth: StyleSheet.hairlineWidth },
   drawerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },

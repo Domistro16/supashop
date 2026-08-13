@@ -49,6 +49,8 @@ export async function GET(
                 id: true,
                 name: true,
                 costPrice: true,
+                packSize: true,
+                packName: true,
               },
             },
           },

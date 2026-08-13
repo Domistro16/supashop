@@ -10,7 +10,9 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "doctor": "expo-doctor"
+    "doctor": "expo-doctor",
+    "cache:e-drive": "powershell -ExecutionPolicy Bypass -File scripts/use-e-drive.ps1",
+    "android:e-drive": "set \"GRADLE_USER_HOME=E:\\SupaShopCache\\gradle\" && set \"ANDROID_SDK_HOME=E:\\SupaShopCache\\android-build\" && expo run:android"
   },
   "dependencies": {
     "@expo-google-fonts/outfit": "^0.4.3",

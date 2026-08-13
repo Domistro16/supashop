@@ -46,13 +46,22 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName } = body;
+    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName, packPrice } = body;
 
-    if (!name || stock === undefined || price === undefined) {
+    const normalizedName = typeof name === 'string' ? name.trim() : '';
+    const normalizedStock = Number(stock);
+    const normalizedPrice = Number(price);
+    if (!normalizedName || stock === undefined || price === undefined) {
       return NextResponse.json(
         { error: 'Name, stock, and price are required' },
         { status: 400 }
       );
+    }
+    if (!Number.isFinite(normalizedStock) || normalizedStock < 0 || !Number.isInteger(normalizedStock)) {
+      return NextResponse.json({ error: 'Stock must be a whole number of pieces, zero or more' }, { status: 400 });
+    }
+    if (!Number.isFinite(normalizedPrice) || normalizedPrice <= 0) {
+      return NextResponse.json({ error: 'Retail price must be a positive amount' }, { status: 400 });
     }
 
     const normalizedBarcode = typeof barcode === 'string' && barcode.trim() ? barcode.trim() : null;
@@ -62,6 +71,15 @@ export async function POST(request: NextRequest) {
     const normalizedPackName = typeof packName === 'string' && packName.trim().length > 0
       ? packName.trim().slice(0, 40)
       : null;
+    const normalizedPackPrice = packPrice == null || packPrice === ''
+      ? null
+      : Number(packPrice);
+    if (normalizedPackPrice != null && (!Number.isFinite(normalizedPackPrice) || normalizedPackPrice <= 0)) {
+      return NextResponse.json({ error: 'Wholesale pack price must be a positive amount' }, { status: 400 });
+    }
+    if (normalizedPackPrice != null && normalizedPackSize <= 1) {
+      return NextResponse.json({ error: 'Set pieces per pack before setting a wholesale pack price' }, { status: 400 });
+    }
 
     if (normalizedBarcode) {
       const existing = await prisma.product.findFirst({
@@ -78,15 +96,16 @@ export async function POST(request: NextRequest) {
     const product = await prisma.product.create({
       data: {
         shopId,
-        name,
-        stock,
-        price,
+        name: normalizedName,
+        stock: normalizedStock,
+        price: normalizedPrice,
         categoryName,
         supplierId: supplierId || null,
         costPrice: costPrice || null,
         barcode: normalizedBarcode,
         packSize: normalizedPackSize,
         packName: normalizedPackName,
+        packPrice: normalizedPackPrice,
       },
     });
 

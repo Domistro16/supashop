@@ -124,7 +124,13 @@ export default function CartPage() {
                 },
                 body: JSON.stringify({
                     shopName,
-                    items: items.map(i => ({ productId: i.id, quantity: i.quantity, price: i.price })),
+                    items: items.map(i => ({
+                        productId: i.productId,
+                        quantity: i.quantity,
+                        price: i.price,
+                        unitMode: i.unitMode,
+                        packQuantity: i.unitMode === 'pack' ? i.unitQuantity : undefined,
+                    })),
                     customerId: customerInfo.id,
                     note,
                     paymentType,
@@ -162,6 +168,14 @@ export default function CartPage() {
     const formatPrice = (price: number) => {
         return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(price);
     };
+
+    const quantityLabel = (item: typeof items[number]) => item.unitMode === 'pack'
+        ? `${item.unitQuantity} ${item.packName || 'pack'}${item.unitQuantity === 1 ? '' : 's'} × ${item.packSize} pcs`
+        : `${item.unitQuantity} pc${item.unitQuantity === 1 ? '' : 's'}`;
+
+    const lineTotal = (item: typeof items[number]) => item.unitMode === 'pack'
+        ? item.unitQuantity * (item.packPrice ?? item.price * Math.max(1, item.packSize || 1))
+        : item.quantity * item.price;
 
     if (isLoading) {
         return (
@@ -210,8 +224,9 @@ export default function CartPage() {
                                         {item.name}
                                     </h3>
                                     <p className="text-blue-600 dark:text-blue-400 font-medium text-sm mt-1">
-                                        {formatPrice(item.price)}
+                                        {formatPrice(item.unitMode === 'pack' ? (item.packPrice ?? item.price * Math.max(1, item.packSize || 1)) : item.price)}{item.unitMode === 'pack' ? ` / ${item.packName || 'pack'}` : ' / piece'}
                                     </p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{quantityLabel(item)}</p>
 
                                     {/* Mobile: Quantity & Delete */}
                                     <div className="flex items-center justify-between mt-3 sm:hidden">
@@ -224,7 +239,7 @@ export default function CartPage() {
                                             >
                                                 <Minus className="w-3 h-3" />
                                             </Button>
-                                            <span className="w-8 text-center text-sm font-medium dark:text-white">{item.quantity}</span>
+                                            <span className="min-w-12 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
                                             <Button
                                                 variant="outline"
                                                 size="icon"
@@ -255,7 +270,7 @@ export default function CartPage() {
                                     >
                                         <Minus className="w-3 h-3" />
                                     </Button>
-                                    <span className="w-6 text-center text-sm font-medium dark:text-white">{item.quantity}</span>
+                                    <span className="min-w-12 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
                                     <Button
                                         variant="outline"
                                         size="icon"
@@ -289,7 +304,7 @@ export default function CartPage() {
                         <div className="space-y-3 mb-6 text-sm">
                             <div className="flex justify-between items-center">
                                 <span className="text-gray-600 dark:text-gray-400">
-                                    Subtotal ({items.reduce((a, b) => a + b.quantity, 0)} items)
+                                    Subtotal ({items.reduce((a, b) => a + b.unitQuantity, 0)} item units)
                                 </span>
                                 <span className="font-medium text-gray-900 dark:text-white">
                                     {formatPrice(total)}
@@ -400,6 +415,7 @@ export default function CartPage() {
                                 <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg text-xs text-blue-800 dark:text-blue-300">
                                     After placing the order, you'll see the shop's configured bank details and can upload proof of payment for verification.
                                 </div>
+
                             )}
                             {paymentMethod !== 'bank_transfer' && (
                                 <div className="p-3 bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-xs text-gray-700 dark:text-gray-300">

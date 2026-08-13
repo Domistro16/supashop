@@ -13,6 +13,7 @@ import { AppText, Button, Card, EmptyState, ErrorState, IconButton, Input, ListR
 import { QuickSellModal, RecordSaleModal, SaleComposerScreen as FullSaleComposerScreen } from '@/components/sales/SaleEntry';
 import { inventoryPdfHtml, printPdf, receiptPdfHtml, sharePdf } from '@/lib/pdf';
 import { radius, space, type } from '@/theme/tokens';
+import { formatSaleQuantity, getSaleLineTotal, getSaleUnitPrice } from '@/lib/saleUnits';
 
 const asNumber = (value: string | number | null | undefined) => {
   const parsed = Number(value);
@@ -29,9 +30,10 @@ type ProductForm = {
   barcode: string;
   packSize: string;
   packName: string;
+  packPrice: string;
 };
 
-const emptyProduct: ProductForm = { name: '', stock: '', price: '', costPrice: '', categoryName: '', supplierId: '', barcode: '', packSize: '1', packName: '' };
+const emptyProduct: ProductForm = { name: '', stock: '', price: '', costPrice: '', categoryName: '', supplierId: '', barcode: '', packSize: '1', packName: '', packPrice: '' };
 
 const productAccents = ['#465fff', '#16a34a', '#9333ea', '#ea580c', '#db2777', '#0891b2'];
 const accentFor = (value: string) => productAccents[Math.abs([...value].reduce((total, character) => total + character.charCodeAt(0), 0)) % productAccents.length];
@@ -131,20 +133,22 @@ export function ProductEditorScreen({ productId }: { productId?: string }) {
   useEffect(() => {
     const product = data?.product;
     if (!product) return;
-    setForm({ name: product.name, stock: String(product.stock), price: String(product.price), costPrice: product.costPrice == null ? '' : String(product.costPrice), categoryName: product.categoryName || '', supplierId: product.supplierId || '', barcode: product.barcode || '', packSize: String(product.packSize || 1), packName: product.packName || '' });
+    setForm({ name: product.name, stock: String(product.stock), price: String(product.price), costPrice: product.costPrice == null ? '' : String(product.costPrice), categoryName: product.categoryName || '', supplierId: product.supplierId || '', barcode: product.barcode || '', packSize: String(product.packSize || 1), packName: product.packName || '', packPrice: product.packPrice == null ? '' : String(product.packPrice) });
   }, [data?.product]);
   const update = (key: keyof ProductForm) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
   const selectedSupplier = data?.suppliers.find((supplier) => supplier.id === form.supplierId);
 
   const save = async () => {
     if (!form.name.trim() || form.stock === '' || form.price === '') return setError('Product name, stock and selling price are required.');
-    if (asNumber(form.stock) < 0 || asNumber(form.price) < 0) return setError('Stock and price cannot be negative.');
+    if (!Number.isInteger(asNumber(form.stock)) || asNumber(form.stock) < 0 || asNumber(form.price) <= 0) return setError('Stock must be a whole number and retail price must be greater than zero.');
+    const packSize = Math.max(1, Math.floor(asNumber(form.packSize) || 1));
+    if (form.packPrice && (packSize <= 1 || asNumber(form.packPrice) <= 0)) return setError('Set a pack size above one and a positive wholesale pack price.');
     setSaving(true);
     setError(null);
     const payload = {
       name: form.name.trim(), stock: Math.floor(asNumber(form.stock)), price: asNumber(form.price), costPrice: form.costPrice ? asNumber(form.costPrice) : undefined,
       categoryName: form.categoryName.trim() || undefined, supplierId: form.supplierId || undefined, barcode: form.barcode.trim() || null,
-      packSize: Math.max(1, Math.floor(asNumber(form.packSize) || 1)), packName: form.packName.trim() || null,
+      packSize, packName: form.packName.trim() || null, packPrice: form.packPrice ? asNumber(form.packPrice) : null,
     };
     try {
       if (productId) await api.products.update(productId, payload);
@@ -167,7 +171,8 @@ export function ProductEditorScreen({ productId }: { productId?: string }) {
       <Input label="Category" value={form.categoryName} onChangeText={update('categoryName')} placeholder={data?.categories.length ? `Existing: ${data.categories.slice(0, 3).join(', ')}` : 'e.g. Groceries'} />
       <Pressable onPress={() => setSupplierOpen(true)} style={({ pressed }) => [styles.select, { borderColor: theme.border, backgroundColor: theme.surface, opacity: pressed ? 0.72 : 1 }]}><View><AppText style={[type.bodyMedium, { color: theme.text }]}>Supplier</AppText><AppText style={[type.caption, { color: theme.textMuted, marginTop: 2 }]}>{selectedSupplier?.name || 'No supplier selected'}</AppText></View><ChevronDown size={18} color={theme.textSubtle} /></Pressable>
       <View style={styles.barcodeRow}><Input containerStyle={{ flex: 1 }} label="Barcode (optional)" value={form.barcode} onChangeText={update('barcode')} placeholder="Scan or enter barcode" /><IconButton label="Scan barcode" onPress={() => setScannerOpen(true)} icon={<Camera size={20} color={theme.brand} />} style={{ marginTop: 25 }} /></View>
-      <View style={styles.two}><Input containerStyle={{ flex: 1 }} label="Pack size" value={form.packSize} onChangeText={update('packSize')} keyboardType="number-pad" placeholder="1" /><Input containerStyle={{ flex: 1 }} label="Pack unit" value={form.packName} onChangeText={update('packName')} placeholder="e.g. cartons" /></View>
+      <View style={styles.two}><Input containerStyle={{ flex: 1 }} label="Pieces per pack" value={form.packSize} onChangeText={update('packSize')} keyboardType="number-pad" placeholder="e.g. 12" /><Input containerStyle={{ flex: 1 }} label="Pack unit" value={form.packName} onChangeText={update('packName')} placeholder="e.g. crate" /></View>
+      <Input label="Wholesale price per pack (₦, optional)" value={form.packPrice} onChangeText={update('packPrice')} keyboardType="decimal-pad" placeholder="e.g. 5400" />
       {error ? <AppText style={[type.caption, { color: theme.danger }]}>{error}</AppText> : null}
       <Button label={productId ? 'Save changes' : 'Create product'} onPress={() => void save()} loading={saving} />
     </Card>
@@ -364,7 +369,10 @@ export function SaleDetailScreen({ saleId }: { saleId: string }) {
 function SaleInfo({ label, value }: { label: string; value: string }) { const { theme } = useTheme(); return <View style={{ width: '46%', minWidth: 0, gap: 3 }}><AppText style={[type.caption, { color: theme.textMuted }]}>{label}</AppText><AppText style={[type.bodyMedium, { color: theme.text, textTransform: 'capitalize' }]} numberOfLines={2}>{value}</AppText></View>; }
 
 function buildReceiptText(sale: Sale, shopName: string) {
-  const lines = (sale.saleItems || []).map((item) => `${item.product?.name || 'Product'} ×${item.quantity} — ${formatCurrency(asNumber(item.price) * item.quantity)}`);
+  const lines = (sale.saleItems || []).map((item) => {
+    const unit = { quantity: item.quantity, unitMode: item.unitMode, packQuantity: item.packQuantity, packSize: item.packSize, packName: item.packName, packPrice: item.packPrice, price: item.price };
+    return `${item.product?.name || 'Product'} — ${formatSaleQuantity(unit)} @ ${formatCurrency(getSaleUnitPrice(unit))}/${item.unitMode === 'pack' ? (item.packName || 'pack') : 'pc'} — ${formatCurrency(getSaleLineTotal(unit))}`;
+  });
   return [`RECEIPT FROM ${shopName}`, `Date: ${formatDate(sale.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}`, `Order ID: #${sale.orderId}`, `Customer: ${sale.customer?.name || 'Walk-in customer'}`, '', 'ITEMS', ...lines, '', `TOTAL: ${formatCurrency(sale.totalAmount)}`, `Payment status: ${sale.paymentStatus || sale.orderStatus || '—'}`, `Paid: ${formatCurrency(sale.amountPaid)}`, `Balance: ${formatCurrency(sale.outstandingBalance)}`, '', 'Thank you for your patronage!'].join('\n');
 }
 

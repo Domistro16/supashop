@@ -3,7 +3,7 @@ import { api, ApiError } from '@/lib/api';
 
 export type OfflineSalePayload = {
   clientTempId: string;
-  items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number }>;
+  items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; packSize?: number; packName?: string | null; packPrice?: number | null }>;
   totalAmount: number;
   customerId?: string;
   createdAt: string;

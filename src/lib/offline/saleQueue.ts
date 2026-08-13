@@ -11,6 +11,11 @@ export interface QueuedSaleItem {
   quantity: number;
   price: number;
   discountPercent?: number;
+  unitMode?: 'piece' | 'pack';
+  packQuantity?: number;
+  packSize?: number;
+  packName?: string | null;
+  packPrice?: number | null;
 }
 
 export interface QueuedSalePayload {

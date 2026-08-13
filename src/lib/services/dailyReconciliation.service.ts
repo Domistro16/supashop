@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { prisma } from '@server/prisma';
+import { GEMINI_MODEL } from './gemini';
 
 type PaymentMethod = 'cash' | 'bank_transfer' | 'card';
 type Severity = 'success' | 'info' | 'warning' | 'danger';
@@ -66,7 +67,7 @@ Metrics: ${JSON.stringify(metrics)}
 Flags: ${JSON.stringify(flags)}
 `;
   try {
-    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: 'gemini-2.0-flash' });
+    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: GEMINI_MODEL });
     const response = (await model.generateContent(prompt)).response.text().replace(/```json|```/gi, '').trim();
     const match = response.match(/\{[\s\S]*\}/);
     if (!match) throw new Error('No JSON response');

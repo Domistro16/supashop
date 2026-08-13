@@ -5,6 +5,7 @@
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { prisma } from '@server/prisma';
+import { GEMINI_MODEL } from './gemini';
 import {
     calculateProductMetrics,
     identifySlowMovingItems,
@@ -21,7 +22,7 @@ const getGeminiModel = () => {
         throw new Error("GEMINI_API_KEY is missing. Please add it to your .env file.");
     }
     const genAI = new GoogleGenerativeAI(apiKey);
-    return genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+    return genAI.getGenerativeModel({ model: GEMINI_MODEL });
 };
 
 // Simple cache

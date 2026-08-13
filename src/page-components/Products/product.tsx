@@ -185,14 +185,24 @@ export default function Products({ products }: { products: Product[] }) {
         product: s.id, // assuming your product has an `id` field
         quantity: quantities[s.id] ?? 1,
         unitCost: Number(s.price),
+        unitMode: unitModes[s.id] ?? 'piece',
+        packQuantity: (unitModes[s.id] ?? 'piece') === 'pack'
+          ? Math.floor((quantities[s.id] ?? 1) / Math.max(1, Number((s as any).packSize) || 1))
+          : undefined,
+        packSize: Math.max(1, Number((s as any).packSize) || 1),
+        packName: (s as any).packName || null,
+        packPrice: (s as any).packPrice != null ? Number((s as any).packPrice) : null,
         discountPercent: discounts[s.id] ?? 0,
       })),
-    [selected, quantities, discounts]
+    [selected, quantities, discounts, unitModes]
   );
 
   const total = selectedProducts.reduce(
     (sum, item) => {
-      const itemTotal = item.unitCost * item.quantity;
+      const packagedPieces = item.unitMode === 'pack' ? (item.packQuantity || 0) * Math.max(1, item.packSize || 1) : 0;
+      const itemTotal = item.unitMode === 'pack' && item.packPrice != null
+        ? (item.packPrice * (item.packQuantity || 0)) + item.unitCost * (item.quantity - packagedPieces)
+        : item.unitCost * item.quantity;
       const discountAmount = (itemTotal * item.discountPercent) / 100;
       return sum + (itemTotal - discountAmount);
     },
@@ -549,9 +559,6 @@ export default function Products({ products }: { products: Product[] }) {
                   {selected?.map((s, index) => {
                     const quantity = quantities[s.id] ?? 1;
                     const discount = discounts[s.id] ?? 0;
-                    const subtotal = Number(s.price) * quantity;
-                    const discountAmount = (subtotal * discount) / 100;
-                    const total = subtotal - discountAmount;
                     const rowPackSize = Math.max(1, Number((s as any).packSize) || 1);
                     const rowPackName = (s as any).packName as string | null | undefined;
                     const rowMode = unitModes[s.id] ?? 'piece';
@@ -559,6 +566,12 @@ export default function Products({ products }: { products: Product[] }) {
                     const packCount = rowMode === 'pack' ? Math.floor(quantity / rowPackSize) : 0;
                     const extrasCount = rowMode === 'pack' ? quantity % rowPackSize : 0;
                     const maxPackCount = Math.floor(s.stock / rowPackSize);
+                    const rowPackPrice = (s as any).packPrice != null ? Number((s as any).packPrice) : Number(s.price) * rowPackSize;
+                    const subtotal = rowMode === 'pack'
+                      ? packCount * rowPackPrice + extrasCount * Number(s.price)
+                      : Number(s.price) * quantity;
+                    const discountAmount = (subtotal * discount) / 100;
+                    const total = subtotal - discountAmount;
                     return (
                       <div
                         key={index}
@@ -577,6 +590,7 @@ export default function Products({ products }: { products: Product[] }) {
                             style: "currency",
                             currency: "NGN",
                           }).format(Number(s.price))}
+                          {rowHasPack && rowMode === 'pack' && <div className="text-[10px] text-blue-300">{formatCurrency(rowPackPrice)} / {rowPackName || 'pack'}</div>}
                         </div>
                         <div className="w-32 flex flex-col justify-center px-1 gap-1">
                           <div className="flex gap-1 items-center">

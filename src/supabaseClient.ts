@@ -50,6 +50,11 @@ type Item = {
   quantity: number;
   unitCost: number;
   discountPercent?: number;
+  unitMode?: 'piece' | 'pack';
+  packQuantity?: number;
+  packSize?: number;
+  packName?: string | null;
+  packPrice?: number | null;
 };
 
 // Payment options for record_sale
@@ -89,6 +94,7 @@ export const getProducts = async (): Promise<Product[]> => {
       barcode: item.barcode ?? null,
       packSize: item.packSize ?? 1,
       packName: item.packName ?? null,
+      packPrice: item.packPrice != null ? Number(item.packPrice) : null,
     }));
   } catch (error) {
     console.error('Failed to get products:', error);
@@ -239,6 +245,11 @@ export const getSaleItems = async (sale_id: string): Promise<Item[]> => {
     const items: Item[] = saleItems.map((item: any) => ({
       product: item.product?.name || 'Unknown',
       quantity: Number(item.quantity),
+      unitMode: item.unitMode || undefined,
+      packQuantity: item.packQuantity ?? undefined,
+      packSize: item.packSize ?? undefined,
+      packName: item.packName ?? undefined,
+      packPrice: item.packPrice != null ? Number(item.packPrice) : undefined,
       unitCost: Number(item.price),
       costPrice: Number(item.costPrice || item.product?.costPrice || 0), // Include cost for UI margin calc
       discountPercent: Number(item.discountPercent ?? 0),
@@ -285,6 +296,7 @@ export const addProduct = async (
   barcode?: string | null,
   packSize?: number,
   packName?: string | null,
+  packPrice?: number | null,
 ) => {
   try {
     const product = await api.products.create({
@@ -297,6 +309,7 @@ export const addProduct = async (
       barcode: barcode ? barcode.trim() : null,
       packSize: packSize && packSize >= 1 ? Math.floor(packSize) : 1,
       packName: packName && packName.trim().length > 0 ? packName.trim() : null,
+      packPrice: packPrice != null && packPrice >= 0 ? packPrice : null,
     } as any);
 
     return { success: true, data: product };
@@ -340,7 +353,13 @@ export const record_sale = async (
     // Calculate total with discounts
     let totalAmount = 0;
     const saleItems = items.map(item => {
-      const subtotal = item.unitCost * item.quantity;
+      const packagedPieces = item.unitMode === 'pack'
+        ? Math.min(item.quantity, (item.packQuantity || 0) * Math.max(1, item.packSize || 1))
+        : 0;
+      const packTotal = item.unitMode === 'pack' && item.packPrice != null
+        ? (item.packPrice * (item.packQuantity || 0))
+        : (item.unitCost * packagedPieces);
+      const subtotal = packTotal + (item.unitCost * (item.quantity - packagedPieces));
       const discountPercent = item.discountPercent ?? 0;
       const discountAmount = (subtotal * discountPercent) / 100;
       const itemTotal = subtotal - discountAmount;
@@ -351,6 +370,11 @@ export const record_sale = async (
         quantity: item.quantity,
         price: item.unitCost,
         discountPercent: discountPercent,
+        unitMode: item.unitMode,
+        packQuantity: item.packQuantity,
+        packSize: item.packSize,
+        packName: item.packName,
+        packPrice: item.packPrice,
       };
     });
 

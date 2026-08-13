@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { prisma } from '@server/prisma';
+import { GEMINI_MODEL } from './gemini';
 
 export type CashierPaymentMethod = 'cash' | 'bank_transfer' | 'card';
 export type CashierPaymentType = 'full' | 'installment';
@@ -90,7 +91,7 @@ ${JSON.stringify(customerList)}
 STAFF NOTE:
 ${instruction}`;
 
-  const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: 'gemini-2.0-flash' });
+  const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: GEMINI_MODEL });
   const result = await model.generateContent(prompt);
   const raw = extractJson(result.response.text());
   const productById = new Map(products.map((product) => [product.id, product]));
