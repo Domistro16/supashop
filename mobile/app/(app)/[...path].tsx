@@ -3,9 +3,10 @@ import { router } from 'expo-router';
 import { DashboardScreen, CalendarScreen, NotificationsScreen, ReportsScreen } from '@/screens/dashboard';
 import { CustomerDetailScreen, CustomerEditorScreen, CustomersScreen, SupplierDetailScreen, SupplierEditorScreen, SuppliersScreen } from '@/screens/crm';
 import { ProductEditorScreen, ProductsScreen, SaleComposerScreen, SaleDetailScreen, SalesScreen } from '@/screens/inventory';
-import { InviteStaffScreen, RoleEditorScreen, RolesScreen, StaffInvitesScreen, StaffScreen } from '@/screens/team';
+import { InviteStaffScreen, PurchaseOrderEditorScreen, PurchaseOrdersScreen, RoleEditorScreen, RolesScreen, StaffInvitesScreen, StaffScreen } from '@/screens/team';
 import { BranchesScreen, DebtorsScreen, ExpensesScreen, LoyaltyScreen, OnboardingScreen, ProfileScreen, ShopSettingsScreen } from '@/screens/operations';
 import { ReconciliationScreen } from '@/screens/reconciliation';
+import { ControlsScreen } from '@/screens/controls';
 import { Button, EmptyState, PageHeader, Screen } from '@/components/ui';
 
 function partsOf(value: string | string[] | undefined) {
@@ -37,10 +38,12 @@ export default function AdminRouteRenderer() {
     if (second === 'new') return <SupplierEditorScreen />;
     return third === 'edit' ? <SupplierEditorScreen supplierId={second} /> : <SupplierDetailScreen supplierId={second} />;
   }
+  if (first === 'purchase-orders') return second === 'new' ? <PurchaseOrderEditorScreen /> : second ? <PurchaseOrderEditorScreen orderId={second} /> : <PurchaseOrdersScreen />;
   if (first === 'staff') return second === 'add' ? <InviteStaffScreen /> : second === 'invites' ? <StaffInvitesScreen /> : <StaffScreen />;
   if (first === 'roles') return second ? <RoleEditorScreen roleId={second === 'new' ? undefined : second} /> : <RolesScreen />;
   if (first === 'reports' && second === 'sales') return <ReportsScreen />;
   if (first === 'reconciliation') return <ReconciliationScreen />;
+  if (first === 'stock-controls') return <ControlsScreen />;
   if (first === 'calendar') return <CalendarScreen />;
   if (first === 'profile') return <ProfileScreen />;
   if (first === 'onboarding') return <OnboardingScreen />;

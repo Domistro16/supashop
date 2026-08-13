@@ -47,6 +47,8 @@ const navItems: NavItem[] = [
   { label: 'Expenses', path: '/dashboard/expenses', Icon: CreditCard },
   { label: 'Branches', path: '/dashboard/branches', Icon: Building2 },
   { label: 'Suppliers', path: '/suppliers', Icon: Truck },
+  { label: 'Purchase orders', path: '/purchase-orders', Icon: ClipboardCheck },
+  { label: 'Returns & stock control', path: '/stock-controls', Icon: Package },
   { label: 'Roles & permissions', path: '/roles', Icon: ShieldCheck },
   { label: 'Online store', path: '/dashboard/shop-settings', Icon: Store },
   { label: 'Profile', path: '/profile', Icon: Settings },

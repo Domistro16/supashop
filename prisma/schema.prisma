@@ -73,11 +73,15 @@ model Shop {
   offlineSaleSyncs    OfflineSaleSync[]
   products            Product[]
   purchaseOrders      PurchaseOrder[]
+  priceLists          PriceList[]
   roles               Role[]
   sales               Sale[]
   owner               User              @relation("ShopOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   staff               StaffShop[]
   suppliers           Supplier[]
+  stockMovements      StockMovement[]
+  saleReturns         SaleReturn[]
+  stockAdjustments    StockAdjustment[]
 
   @@index([parentShopId])
   @@map("shops")
@@ -214,6 +218,11 @@ model Product {
   branchClones       Product[]           @relation("ProductBranchClones")
   purchaseOrderItems PurchaseOrderItem[]
   saleItems          SaleItem[]
+  units              ProductUnit[]
+  stockMovements     StockMovement[]
+  returnItems        SaleReturnItem[]
+  adjustments        StockAdjustment[]
+  reservationItems   StockReservationItem[]
 
   @@unique([shopId, barcode])
   @@index([shopId, barcode])
@@ -241,9 +250,19 @@ model Sale {
   orderStatus        String           @default("completed") @map("order_status")
   proofOfPayment     String?          @map("proof_of_payment")
   stockDeductedAt    DateTime?        @map("stock_deducted_at")
+  creditDueDate      DateTime?        @map("credit_due_date")
+  deliveryAddress    String?          @map("delivery_address")
+  deliveryFee        Decimal          @default(0) @map("delivery_fee") @db.Decimal(10, 2)
+  deliveryRecipient  String?          @map("delivery_recipient")
+  riderName          String?          @map("rider_name")
+  dispatchedAt       DateTime?        @map("dispatched_at")
+  deliveredAt        DateTime?        @map("delivered_at")
+  proofOfDelivery    String?          @map("proof_of_delivery")
   installments       Installment[]
   offlineSync        OfflineSaleSync?
   saleItems          SaleItem[]
+  stockReservation   StockReservation?
+  returns            SaleReturn[]
   customer           Customer?        @relation(fields: [customerId], references: [id])
   shop               Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
   staff              User             @relation(fields: [staffId], references: [id], onDelete: Cascade)
@@ -279,7 +298,9 @@ model SaleItem {
   price           Decimal @db.Decimal(10, 2)
   costPrice       Decimal @default(0) @map("cost_price") @db.Decimal(10, 2)
   discountPercent Decimal @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  productUnitId   String? @map("product_unit_id")
   product         Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productUnit     ProductUnit? @relation(fields: [productUnitId], references: [id], onDelete: SetNull)
   sale            Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@map("sale_items")
@@ -348,7 +369,12 @@ model Customer {
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   password     String?
+  creditApproved Boolean @default(false) @map("credit_approved")
+  creditLimit    Decimal @default(0) @map("credit_limit") @db.Decimal(10, 2)
+  creditDueDays  Int     @default(7) @map("credit_due_days")
+  priceListId    String? @map("price_list_id")
   shop         Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  priceList    PriceList?    @relation(fields: [priceListId], references: [id], onDelete: SetNull)
   loyaltyPoint LoyaltyPoint?
   sales        Sale[]
 
@@ -392,6 +418,11 @@ model PurchaseOrder {
   notes       String?
   sentAt      DateTime?           @map("sent_at")
   receivedAt  DateTime?           @map("received_at")
+  supplierInvoiceNumber String?   @map("supplier_invoice_number")
+  expectedAt  DateTime?           @map("expected_at")
+  transportCost Decimal            @default(0) @map("transport_cost") @db.Decimal(10, 2)
+  amountPaid  Decimal             @default(0) @map("amount_paid") @db.Decimal(10, 2)
+  dueDate     DateTime?           @map("due_date")
   createdAt   DateTime            @default(now()) @map("created_at")
   updatedAt   DateTime            @updatedAt @map("updated_at")
   items       PurchaseOrderItem[]
@@ -413,4 +444,161 @@ model PurchaseOrderItem {
   purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
 
   @@map("purchase_order_items")
+}
+
+model ProductUnit {
+  id                 String                 @id @default(uuid())
+  productId          String                 @map("product_id")
+  name               String
+  conversionFactor   Int                    @default(1) @map("conversion_factor")
+  sellingPrice       Decimal                @db.Decimal(10, 2) @map("selling_price")
+  purchaseCost       Decimal?               @db.Decimal(10, 2) @map("purchase_cost")
+  sku                String?
+  barcode            String?
+  minimumOrderQty    Int                    @default(1) @map("minimum_order_qty")
+  orderMultiple      Int                    @default(1) @map("order_multiple")
+  isDefault          Boolean                @default(false) @map("is_default")
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+  product            Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  priceTiers         ProductUnitPriceTier[]
+  priceListPrices    PriceListUnitPrice[]
+  saleItems          SaleItem[]
+
+  @@unique([productId, name])
+  @@index([productId])
+  @@map("product_units")
+}
+
+model ProductUnitPriceTier {
+  id            String      @id @default(uuid())
+  productUnitId String      @map("product_unit_id")
+  minQuantity   Int         @map("min_quantity")
+  maxQuantity   Int?        @map("max_quantity")
+  price         Decimal     @db.Decimal(10, 2)
+  productUnit   ProductUnit @relation(fields: [productUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([productUnitId, minQuantity])
+  @@map("product_unit_price_tiers")
+}
+
+model PriceList {
+  id        String               @id @default(uuid())
+  shopId    String               @map("shop_id")
+  name      String
+  isDefault Boolean              @default(false) @map("is_default")
+  createdAt DateTime             @default(now()) @map("created_at")
+  updatedAt DateTime             @updatedAt @map("updated_at")
+  shop      Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customers Customer[]
+  prices    PriceListUnitPrice[]
+
+  @@unique([shopId, name])
+  @@map("price_lists")
+}
+
+model PriceListUnitPrice {
+  id            String      @id @default(uuid())
+  priceListId   String      @map("price_list_id")
+  productUnitId String      @map("product_unit_id")
+  price         Decimal     @db.Decimal(10, 2)
+  priceList     PriceList   @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productUnit   ProductUnit @relation(fields: [productUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, productUnitId])
+  @@map("price_list_unit_prices")
+}
+
+model StockMovement {
+  id            String   @id @default(uuid())
+  shopId        String   @map("shop_id")
+  productId     String   @map("product_id")
+  quantityDelta Int      @map("quantity_delta")
+  movementType  String   @map("movement_type")
+  referenceType String?  @map("reference_type")
+  referenceId   String?  @map("reference_id")
+  notes         String?
+  createdById   String?  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, productId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("stock_movements")
+}
+
+model StockReservation {
+  id        String                 @id @default(uuid())
+  saleId    String                 @unique @map("sale_id")
+  expiresAt DateTime               @map("expires_at")
+  status    String                 @default("active")
+  createdAt DateTime               @default(now()) @map("created_at")
+  sale      Sale                   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  items     StockReservationItem[]
+
+  @@index([status, expiresAt])
+  @@map("stock_reservations")
+}
+
+model StockReservationItem {
+  id            String           @id @default(uuid())
+  reservationId String           @map("reservation_id")
+  productId     String           @map("product_id")
+  quantity      Int
+  reservation   StockReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([reservationId, productId])
+  @@map("stock_reservation_items")
+}
+
+model SaleReturn {
+  id          String           @id @default(uuid())
+  saleId      String           @map("sale_id")
+  shopId      String           @map("shop_id")
+  status      String           @default("requested")
+  reason      String
+  refundTotal Decimal          @default(0) @map("refund_total") @db.Decimal(10, 2)
+  requestedBy String           @map("requested_by")
+  approvedBy  String?          @map("approved_by")
+  approvedAt  DateTime?        @map("approved_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  sale        Sale             @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  shop        Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items       SaleReturnItem[]
+
+  @@index([shopId, status])
+  @@map("sale_returns")
+}
+
+model SaleReturnItem {
+  id           String     @id @default(uuid())
+  saleReturnId String     @map("sale_return_id")
+  productId    String     @map("product_id")
+  quantity     Int
+  restockable  Boolean    @default(true)
+  saleReturn   SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Cascade)
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("sale_return_items")
+}
+
+model StockAdjustment {
+  id          String   @id @default(uuid())
+  shopId      String   @map("shop_id")
+  productId   String   @map("product_id")
+  quantityDelta Int    @map("quantity_delta")
+  reason      String
+  status      String   @default("requested")
+  requestedBy String   @map("requested_by")
+  approvedBy  String?  @map("approved_by")
+  approvedAt  DateTime? @map("approved_at")
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, status])
+  @@map("stock_adjustments")
 }

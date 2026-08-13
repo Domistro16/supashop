@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { verifyAuth, getShopId } from '@server/middleware/auth';
+import { recordStockMovement } from '@server/services/inventoryLedger.service';
 
 export async function POST(
   request: NextRequest,
@@ -118,6 +119,15 @@ export async function POST(
               stock: { increment: item.quantityReceived },
               costPrice: newWeightedCost
             },
+          });
+          await recordStockMovement(tx, {
+            shopId,
+            productId: poItem.productId,
+            quantityDelta: item.quantityReceived,
+            movementType: 'purchase_receipt',
+            referenceType: 'purchase_order',
+            referenceId: purchaseOrder.id,
+            createdById: authResult.user!.id,
           });
         }
 

@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     const products = await prisma.product.findMany({
       where: { shopId },
       orderBy: { createdAt: 'desc' },
+      include: { units: { include: { priceTiers: true } } },
     });
 
     return NextResponse.json(products);
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName, packPrice } = body;
+    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName, packPrice, units = [] } = body;
 
     const normalizedName = typeof name === 'string' ? name.trim() : '';
     const normalizedStock = Number(stock);
@@ -93,8 +94,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const product = await prisma.product.create({
-      data: {
+    const product = await prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({ data: {
         shopId,
         name: normalizedName,
         stock: normalizedStock,
@@ -106,7 +107,23 @@ export async function POST(request: NextRequest) {
         packSize: normalizedPackSize,
         packName: normalizedPackName,
         packPrice: normalizedPackPrice,
-      },
+      } });
+      const requestedUnits = Array.isArray(units) ? units : [];
+      const unitRows = [
+        { name: 'piece', conversionFactor: 1, sellingPrice: normalizedPrice, purchaseCost: costPrice || null, isDefault: true },
+        ...(normalizedPackSize > 1 ? [{ name: normalizedPackName || 'pack', conversionFactor: normalizedPackSize, sellingPrice: normalizedPackPrice ?? normalizedPrice * normalizedPackSize, purchaseCost: costPrice ? Number(costPrice) * normalizedPackSize : null, isDefault: false }] : []),
+        ...requestedUnits,
+      ];
+      const seen = new Set<string>();
+      for (const unit of unitRows) {
+        const unitName = typeof unit.name === 'string' ? unit.name.trim().slice(0, 40) : '';
+        const factor = Math.floor(Number(unit.conversionFactor));
+        const sellingPrice = Number(unit.sellingPrice);
+        if (!unitName || seen.has(unitName.toLowerCase()) || factor < 1 || sellingPrice <= 0) continue;
+        seen.add(unitName.toLowerCase());
+        await tx.productUnit.create({ data: { productId: created.id, name: unitName, conversionFactor: factor, sellingPrice, purchaseCost: unit.purchaseCost == null ? null : Number(unit.purchaseCost), sku: unit.sku || null, barcode: unit.barcode || null, minimumOrderQty: Math.max(1, Math.floor(Number(unit.minimumOrderQty) || 1)), orderMultiple: Math.max(1, Math.floor(Number(unit.orderMultiple) || 1)), isDefault: Boolean(unit.isDefault) } });
+      }
+      return created;
     });
 
     // Log activity

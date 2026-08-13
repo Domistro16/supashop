@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { verifyAuth, getShopId } from '@server/middleware/auth';
+import { assertStockAvailable, recordStockMovement } from '@server/services/inventoryLedger.service';
 
 export async function PUT(
     request: NextRequest,
@@ -44,6 +45,7 @@ export async function PUT(
                     orderBy: { createdAt: 'desc' },
                 },
                 saleItems: true,
+                stockReservation: { include: { items: true } },
             },
         });
 
@@ -108,11 +110,20 @@ export async function PUT(
             });
 
             if (shouldDeductStock) {
+                await assertStockAvailable(tx, shopId, sale.saleItems.map((item) => ({ productId: item.productId, quantity: item.quantity })), sale.id);
                 for (const item of sale.saleItems) {
                     await tx.product.update({
                         where: { id: item.productId },
                         data: { stock: { decrement: item.quantity } },
                     });
+                    await recordStockMovement(tx, {
+                        shopId, productId: item.productId, quantityDelta: -item.quantity,
+                        movementType: 'sale', referenceType: 'sale', referenceId: sale.id,
+                        createdById: authResult.user.id,
+                    });
+                }
+                if (sale.stockReservation?.status === 'active') {
+                    await tx.stockReservation.update({ where: { id: sale.stockReservation.id }, data: { status: 'completed' } });
                 }
             }
 

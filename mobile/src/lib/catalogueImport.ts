@@ -9,6 +9,7 @@ export type CatalogueImportRow = {
   packName?: string;
   packPrice?: number;
 };
+export type CatalogueMapping = Partial<Record<keyof CatalogueImportRow, string>>;
 
 const columnAliases: Record<keyof CatalogueImportRow, string[]> = {
   name: ['name', 'product', 'product name', 'item', 'item name'],
@@ -48,11 +49,14 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-export function parseCatalogueCsv(text: string): { rows: CatalogueImportRow[]; skipped: number } {
+export function parseCatalogueCsv(text: string, mapping: CatalogueMapping = {}): { rows: CatalogueImportRow[]; skipped: number } {
   const rows = parseCsv(text);
   if (rows.length < 2) return { rows: [], skipped: Math.max(0, rows.length - 1) };
   const header = rows[0].map(clean);
-  const column = (field: keyof CatalogueImportRow) => header.findIndex((value) => columnAliases[field].includes(value));
+  const column = (field: keyof CatalogueImportRow) => {
+    const mapped = mapping[field] ? header.indexOf(clean(mapping[field]!)) : -1;
+    return mapped >= 0 ? mapped : header.findIndex((value) => columnAliases[field].includes(value));
+  };
   const get = (record: string[], field: keyof CatalogueImportRow) => {
     const index = column(field);
     return index >= 0 ? record[index]?.trim() : undefined;

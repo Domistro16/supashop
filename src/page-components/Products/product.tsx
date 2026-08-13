@@ -4,7 +4,7 @@ import { DataTable } from "./DataTable";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import PageMeta from "@/components/common/PageMeta";
 import { Button } from "@/components/ui/button";
-import { DownloadIcon, RefreshCw, LayoutGrid, List, Search, ScanLine } from "lucide-react";
+import { DownloadIcon, RefreshCw, LayoutGrid, List, Search, ScanLine, Upload } from "lucide-react";
 import { useModal } from "@/hooks/useModal";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import { useMemo, useState, useEffect, useRef } from "react";
 import { set } from "zod";
 import { record_sale } from "@/supabaseClient";
 import CustomerSearchSelect from "@/components/customers/CustomerSearchSelect";
-import { Customer, InstallmentInput } from "@/lib/api";
+import { catalogueImport, Customer, InstallmentInput, products as productApi } from "@/lib/api";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { useDataRefresh } from "@/context/DataRefreshContext";
@@ -69,6 +69,27 @@ export default function Products({ products }: { products: Product[] }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { refreshProducts, refreshSales } = useDataRefresh();
   const { currentShop } = useAuth();
+  const importRef = useRef<HTMLInputElement>(null);
+  const [importingCatalogue, setImportingCatalogue] = useState(false);
+
+  const importCatalogue = async (file?: File) => {
+    if (!file) return;
+    setImportingCatalogue(true);
+    try {
+      const csv = (await file.text()).trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(',').map((value) => value.trim().replace(/^"|"$/g, '')));
+      if (csv.length < 2) throw new Error('Use a CSV with a header row and at least one product.');
+      const headers = csv[0]; const known: Record<string, string[]> = { name: ['name', 'product name', 'product'], stock: ['stock', 'quantity', 'qty'], price: ['price', 'retail price', 'selling price'], costPrice: ['cost price', 'cost'], categoryName: ['category'], barcode: ['barcode', 'sku'], packSize: ['pieces per crate', 'pack size'], packName: ['crate name', 'pack name'], packPrice: ['crate price', 'pack price'] };
+      const normal = (value: string) => value.toLowerCase().replace(/[\s_-]+/g, ' ').trim(); let mapping: Record<string, string> = {};
+      Object.entries(known).forEach(([field, aliases]) => { const header = headers.find((header) => aliases.includes(normal(header))); if (header) mapping[field] = header; });
+      if (!mapping.name || !mapping.stock || !mapping.price) mapping = { ...mapping, ...(await catalogueImport.map(headers, csv.slice(1, 6))).mapping };
+      const column = (field: string) => headers.indexOf(mapping[field]); const number = (value: string) => Number(value.replace(/[₦,\s]/g, ''));
+      const rows = csv.slice(1).map((row) => ({ name: row[column('name')]?.trim(), stock: number(row[column('stock')] || ''), price: number(row[column('price')] || ''), costPrice: number(row[column('costPrice')] || ''), categoryName: row[column('categoryName')]?.trim(), barcode: row[column('barcode')]?.trim(), packSize: number(row[column('packSize')] || ''), packName: row[column('packName')]?.trim(), packPrice: number(row[column('packPrice')] || '') })).filter((row) => row.name && Number.isInteger(row.stock) && row.stock >= 0 && row.price > 0);
+      if (!rows.length) throw new Error('No valid rows after mapping. Required fields are product name, stock and retail price.');
+      if (!window.confirm(`Review complete: import ${rows.length} products? Only catalogue rows are sent to AI for unknown columns.`)) return;
+      let created = 0; for (const row of rows) { await productApi.create({ name: row.name!, stock: row.stock, price: row.price, costPrice: row.costPrice || undefined, categoryName: row.categoryName || undefined, barcode: row.barcode || null, packSize: row.packSize > 1 ? row.packSize : 1, packName: row.packSize > 1 ? row.packName || 'crate' : null, packPrice: row.packSize > 1 && row.packPrice > 0 ? row.packPrice : null }); created += 1; }
+      toast.success(`${created} products imported. Review them in the catalogue.`); await refreshProducts();
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Catalogue import failed.'); } finally { setImportingCatalogue(false); if (importRef.current) importRef.current.value = ''; }
+  };
 
   const canGiveDiscount = useMemo(() => {
     if (!currentShop) return false;
@@ -397,6 +418,15 @@ export default function Products({ products }: { products: Product[] }) {
               </Button>
             </div>
 
+            <Button
+              variant="outline"
+              className="text-gray-400 flex-end py-2 md:py-2.5 text-[11px] md:text-[13px] flex items-center h-8 md:h-9"
+              onClick={() => importRef.current?.click()}
+              disabled={importingCatalogue}
+            >
+              <Upload className={`mr-1 h-3.5 w-3.5 ${importingCatalogue ? 'animate-pulse' : ''}`} /><span className="hidden sm:inline">AI Import</span>
+            </Button>
+            <input ref={importRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => void importCatalogue(event.target.files?.[0])} />
             <Button
               variant="outline"
               className="text-gray-400 flex-end py-2 md:py-2.5 text-[11px] md:text-[13px] flex items-center h-8 md:h-9"

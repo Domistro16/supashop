@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { verifyAuth, getShopId } from '@server/middleware/auth';
 import { applySaleToLoyalty } from '@server/services/loyalty';
+import { assertStockAvailable, recordStockMovement } from '@server/services/inventoryLedger.service';
+import { priceSaleLines } from '@server/services/pricing.service';
 
 function generateOrderId(): string {
   const timestamp = Date.now().toString(36);
@@ -86,7 +88,7 @@ export async function POST(request: NextRequest) {
       installments = [],
       pointsRedeemed = 0,
       clientTempId,
-      fromOfflineSync = false,
+      creditDueDate,
     } = body;
 
     const trimmedNotes = typeof notes === 'string' && notes.trim().length > 0
@@ -112,13 +114,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validate customer if provided
+    // Validate customer and calculate an authoritative total. The browser is
+    // never allowed to decide the amount saved to the ledger.
+    let customer: { creditDueDays: number; creditApproved: boolean; creditLimit: unknown } | null = null;
     if (customerId) {
-      const customer = await prisma.customer.findFirst({
+      customer = await prisma.customer.findFirst({
         where: {
           id: customerId,
           shopId,
         },
+        select: { creditDueDays: true, creditApproved: true, creditLimit: true },
       });
 
       if (!customer) {
@@ -126,44 +131,36 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Validate products exist and have sufficient stock. Group product lines so a
-    // piece line plus a crate line cannot oversell the same product.
-    const requestedByProduct = new Map<string, number>();
-    for (const item of items) {
-      const quantity = Math.floor(Number(item.quantity));
-      if (!Number.isFinite(quantity) || quantity < 1) {
-        return NextResponse.json({ error: 'Every item needs a positive whole-number quantity' }, { status: 400 });
-      }
-      requestedByProduct.set(item.productId, (requestedByProduct.get(item.productId) || 0) + quantity);
+    const pricedLines = await priceSaleLines(prisma, shopId, customerId, items);
+    const calculatedSubtotal = pricedLines.reduce((sum, line) => sum + line.lineTotal, 0);
+    const redemptionValue = Number(pointsRedeemed || 0) > 0
+      ? Math.min(calculatedSubtotal, Number(pointsRedeemed) * Number((await prisma.shop.findUnique({ where: { id: shopId }, select: { loyaltyNairaPerPoint: true } }))?.loyaltyNairaPerPoint || 0))
+      : 0;
+    const authoritativeTotal = Math.round((calculatedSubtotal - redemptionValue) * 100) / 100;
+    if (totalAmount !== undefined && Math.abs(Number(totalAmount) - authoritativeTotal) > 0.01) {
+      return NextResponse.json({ error: `Sale total changed. Expected ₦${authoritativeTotal.toLocaleString()}; refresh the sale and try again.` }, { status: 409 });
     }
 
-    for (const [productId, requestedQuantity] of requestedByProduct) {
-      const product = await prisma.product.findFirst({
-        where: {
-          id: productId,
-          shopId,
-        },
-      });
-
-      if (!product) {
-        return NextResponse.json({
-          error: `Product ${productId} not found`,
-        }, { status: 404 });
-      }
-
-      if (!fromOfflineSync && product.stock < requestedQuantity) {
-        return NextResponse.json({
-          error: `Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${requestedQuantity}`,
-        }, { status: 400 });
-      }
+    try {
+      await assertStockAvailable(prisma, shopId, pricedLines.map((line) => ({ productId: line.productId, quantity: line.quantity })));
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Insufficient stock' }, { status: 409 });
     }
+
+    const isCreditSale = paymentType === 'credit';
+    if (isCreditSale && !customerId) return NextResponse.json({ error: 'Credit sales require a named customer' }, { status: 400 });
+    const dueDate = isCreditSale
+      ? (creditDueDate ? new Date(creditDueDate) : new Date(Date.now() + (customer?.creditDueDays || 7) * 86_400_000))
+      : null;
+    if (dueDate && Number.isNaN(dueDate.getTime())) return NextResponse.json({ error: 'Enter a valid credit due date' }, { status: 400 });
 
     // Calculate payment status and outstanding balance
     const installmentTotal = installments.reduce((sum: number, inst: any) => sum + Number(inst.amount), 0);
     const effectiveAmountPaid = installments.length > 0
       ? installmentTotal
-      : (amountPaid !== undefined ? amountPaid : (paymentType === 'full' ? totalAmount : 0));
-    const outstandingBalance = Math.max(0, totalAmount - effectiveAmountPaid);
+      : (amountPaid !== undefined ? amountPaid : (paymentType === 'full' ? authoritativeTotal : 0));
+    if (Number(effectiveAmountPaid) > authoritativeTotal) return NextResponse.json({ error: 'Payment cannot exceed the sale total' }, { status: 400 });
+    const outstandingBalance = Math.max(0, authoritativeTotal - effectiveAmountPaid);
     const paymentStatus = outstandingBalance > 0 ? 'pending' : 'completed';
 
     // Create sale and update stock in a transaction
@@ -175,7 +172,7 @@ export async function POST(request: NextRequest) {
           shopId,
           staffId: authResult.user!.id,
           customerId: customerId || null,
-          totalAmount,
+          totalAmount: authoritativeTotal,
           // Payment tracking fields
           paymentType,
           paymentMethod: paymentMethod || null,
@@ -184,6 +181,7 @@ export async function POST(request: NextRequest) {
           amountPaid: effectiveAmountPaid,
           outstandingBalance,
           paymentStatus,
+          creditDueDate: dueDate,
         },
       });
 
@@ -218,33 +216,23 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Create sale items and update product stock
-      for (const item of items) {
-        // Fetch current cost price to snapshot it
-        const currentProduct = await tx.product.findUnique({
-          where: { id: item.productId },
-          select: { price: true, costPrice: true, packSize: true, packName: true, packPrice: true }
-        });
-        const requestedPackQuantity = Math.floor(Number(item.packQuantity));
-        const isPackSale = item.unitMode === 'pack'
-          && Number.isFinite(requestedPackQuantity)
-          && requestedPackQuantity > 0
-          && Number(item.quantity) >= requestedPackQuantity * Math.max(1, currentProduct?.packSize || 1);
-
+      // Recheck in the transaction so a concurrent sale cannot make stock negative.
+      await assertStockAvailable(tx, shopId, pricedLines.map((line) => ({ productId: line.productId, quantity: line.quantity })));
+      // Create sale items and update product stock.
+      for (const item of pricedLines) {
         await tx.saleItem.create({
           data: {
             saleId: newSale.id,
             productId: item.productId,
             quantity: item.quantity,
-            unitMode: isPackSale ? 'pack' : 'piece',
-            packQuantity: isPackSale ? requestedPackQuantity : null,
-            packSize: isPackSale ? Math.max(1, currentProduct?.packSize || 1) : null,
-            packName: isPackSale ? currentProduct?.packName || null : null,
-            packPrice: isPackSale ? currentProduct?.packPrice || null : null,
-            // The server is the pricing authority. This keeps the receipt and
-            // saved sale independent of a stale or manipulated POS browser.
-            price: currentProduct?.price ?? item.price,
-            costPrice: currentProduct?.costPrice || 0, // Snapshot current cost
+            unitMode: item.unitMode,
+            packQuantity: item.packQuantity,
+            packSize: item.packSize,
+            packName: item.packName,
+            packPrice: item.packPrice,
+            productUnitId: item.productUnitId,
+            price: item.price,
+            costPrice: item.costPrice,
             discountPercent: item.discountPercent || 0,
           },
         });
@@ -257,6 +245,11 @@ export async function POST(request: NextRequest) {
               decrement: item.quantity,
             },
           },
+        });
+        await recordStockMovement(tx, {
+          shopId, productId: item.productId, quantityDelta: -item.quantity,
+          movementType: 'sale', referenceType: 'sale', referenceId: newSale.id,
+          createdById: authResult.user!.id,
         });
       }
 
@@ -276,11 +269,11 @@ export async function POST(request: NextRequest) {
         data: {
           shopId,
           staffId: authResult.user!.id,
-          action: fromOfflineSync ? 'sync_offline_sale' : 'record_sale',
+          action: clientTempId ? 'sync_offline_sale' : 'record_sale',
           details: {
             saleId: newSale.id,
             orderId: newSale.orderId,
-            totalAmount: totalAmount.toString(),
+            totalAmount: authoritativeTotal.toString(),
             itemCount: items.length,
             ...(clientTempId ? { clientTempId } : {}),
           },
@@ -309,7 +302,7 @@ export async function POST(request: NextRequest) {
           await prisma.customer.update({
             where: { id: customerId },
             data: {
-              totalSpent: { increment: Number(totalAmount) },
+              totalSpent: { increment: authoritativeTotal },
               visitCount: { increment: 1 },
               lastVisit: new Date(),
             },
@@ -318,7 +311,7 @@ export async function POST(request: NextRequest) {
           await applySaleToLoyalty({
             customerId,
             shopId,
-            totalAmount: Number(totalAmount),
+            totalAmount: authoritativeTotal,
             pointsRedeemed: Number(pointsRedeemed) || 0,
           });
         }
@@ -334,11 +327,11 @@ export async function POST(request: NextRequest) {
         userId: authResult.user.id,
         type: 'sale',
         title: 'New Sale Recorded',
-        message: `Sale #${sale.orderId} completed for ${totalAmount.toLocaleString()} with ${items.length} item(s).`,
+        message: `Sale #${sale.orderId} completed for ${authoritativeTotal.toLocaleString()} with ${items.length} item(s).`,
         data: {
           saleId: sale.id,
           orderId: sale.orderId,
-          totalAmount,
+          totalAmount: authoritativeTotal,
           itemCount: items.length,
         },
       },

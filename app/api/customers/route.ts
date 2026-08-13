@@ -69,10 +69,14 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { name, email, phone, address, notes, tags } = body;
+    const { name, email, phone, address, notes, tags, creditApproved, creditLimit, creditDueDays, priceListId } = body;
 
     if (!name) {
       return NextResponse.json({ error: 'Customer name is required' }, { status: 400 });
+    }
+    if (priceListId) {
+      const priceList = await prisma.priceList.findFirst({ where: { id: priceListId, shopId }, select: { id: true } });
+      if (!priceList) return NextResponse.json({ error: 'Price list not found' }, { status: 404 });
     }
 
     // Check for duplicate phone or email
@@ -103,6 +107,10 @@ export async function POST(request: NextRequest) {
         address,
         notes,
         tags: tags || [],
+        creditApproved: Boolean(creditApproved),
+        creditLimit: Math.max(0, Number(creditLimit) || 0),
+        creditDueDays: Math.max(1, Math.floor(Number(creditDueDays) || 7)),
+        priceListId: priceListId || null,
       },
       include: {
         loyaltyPoint: true,

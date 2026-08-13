@@ -48,9 +48,22 @@ export interface Product {
   packSize?: number | null;
   packName?: string | null;
   packPrice?: string | number | null;
+  units?: ProductUnit[];
   isFeatured?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProductUnit {
+  id: string;
+  productId: string;
+  name: string;
+  conversionFactor: number;
+  sellingPrice: string | number;
+  purchaseCost?: string | number | null;
+  minimumOrderQty: number;
+  orderMultiple: number;
+  priceTiers?: Array<{ id: string; minQuantity: number; maxQuantity?: number | null; price: string | number }>;
 }
 
 export interface SaleItem {
@@ -88,7 +101,7 @@ export interface Sale {
   staff?: User;
   customer?: { id: string; name: string; phone?: string | null; email?: string | null } | null;
   saleItems?: SaleItem[];
-  paymentType?: 'full' | 'installment';
+  paymentType?: 'full' | 'installment' | 'credit';
   paymentMethod?: 'cash' | 'bank_transfer' | 'card';
   bankName?: string | null;
   accountNumber?: string | null;
@@ -100,6 +113,14 @@ export interface Sale {
   isOnlineOrder?: boolean;
   orderStatus?: string | null;
   customerNote?: string | null;
+  creditDueDate?: string | null;
+  deliveryAddress?: string | null;
+  deliveryFee?: string | number | null;
+  deliveryRecipient?: string | null;
+  riderName?: string | null;
+  dispatchedAt?: string | null;
+  deliveredAt?: string | null;
+  proofOfDelivery?: string | null;
 }
 
 export interface Customer {
@@ -117,6 +138,10 @@ export interface Customer {
   createdAt: string;
   updatedAt: string;
   loyaltyPoint?: { id: string; points: number; tier: string; updatedAt: string } | null;
+  creditApproved?: boolean;
+  creditLimit?: string | number;
+  creditDueDays?: number;
+  priceListId?: string | null;
   _count?: { sales: number };
 }
 
@@ -241,6 +266,17 @@ export interface PurchaseOrder {
   createdAt: string;
   supplier?: { id: string; name: string; email?: string | null };
   items?: Array<{ id: string; productId: string; quantityOrdered: number; quantityReceived?: number; unitCost: string | number; product?: { id: string; name: string } }>;
+}
+
+export interface SaleReturn {
+  id: string; saleId: string; shopId: string; status: string; reason: string; refundTotal: string | number; createdAt: string;
+  sale?: { orderId: string; customer?: { name: string } | null };
+  items: Array<{ id: string; productId: string; quantity: number; restockable: boolean; product?: { name: string } }>;
+}
+
+export interface StockAdjustment {
+  id: string; productId: string; quantityDelta: number; reason: string; status: string; notes?: string | null; createdAt: string;
+  product?: { name: string };
 }
 
 export interface StorefrontCatalog {
@@ -446,10 +482,13 @@ export const api = {
     byBarcode: (code: string) => apiClient.request<Product>(`/products/barcode/${encodeURIComponent(code)}`, {}, { shop: true }),
     setFeatured: (id: string, isFeatured: boolean) => apiClient.request<{ product: Product }>(`/products/${id}/featured`, { method: 'PUT', body: JSON.stringify({ isFeatured }) }),
   },
+  catalogueImport: {
+    map: (headers: string[], rows: string[][]) => apiClient.request<{ mapping: Record<string, string> }>('/catalogue-import/map', json({ headers, rows }), { shop: true }),
+  },
   sales: {
     getAll: () => apiClient.request<Sale[]>('/sales', {}, { shop: true }),
     getById: (id: string) => apiClient.request<Sale>(`/sales/${id}`, {}, { shop: true }),
-    create: (data: { items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; packSize?: number; packName?: string | null; packPrice?: number | null }>; totalAmount: number; customerId?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; amountPaid?: number; notes?: string; installments?: Array<{ amount: number; paymentMethod: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; notes?: string }>; pointsRedeemed?: number }) => apiClient.request<Sale>('/sales', json(data), { shop: true }),
+    create: (data: { items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; packSize?: number; packName?: string | null; packPrice?: number | null; productUnitId?: string; unitQuantity?: number }>; totalAmount: number; customerId?: string; paymentType?: 'full' | 'installment' | 'credit'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; amountPaid?: number; notes?: string; creditDueDate?: string; installments?: Array<{ amount: number; paymentMethod: 'cash' | 'bank_transfer' | 'card'; bankName?: string; accountNumber?: string; notes?: string }>; pointsRedeemed?: number }) => apiClient.request<Sale>('/sales', json(data), { shop: true }),
     items: (id: string) => apiClient.request<SaleItem[]>(`/sales/${id}/items`, {}, { shop: true }),
     installments: (id: string) => apiClient.request<Installment[]>(`/sales/${id}/installments`, {}, { shop: true }),
     recentItems: (limit = 10) => apiClient.request<SaleItem[]>(`/sales/recent-items?limit=${limit}`, {}, { shop: true }),
@@ -532,6 +571,16 @@ export const api = {
     receive: (id: string, items?: Array<{ itemId: string; quantityReceived: number }>) => apiClient.request<{ purchaseOrder: PurchaseOrder }>(`/purchase-orders/${id}/receive`, json({ items }), { shop: true }),
     cancel: (id: string) => apiClient.request<{ purchaseOrder: PurchaseOrder }>(`/purchase-orders/${id}/cancel`, { method: 'POST' }, { shop: true }),
   },
+  returns: {
+    list: () => apiClient.request<{ returns: SaleReturn[] }>('/returns', {}, { shop: true }),
+    create: (data: { saleId: string; reason: string; items: Array<{ productId: string; quantity: number; restockable?: boolean }> }) => apiClient.request<{ return: SaleReturn }>('/returns', json(data), { shop: true }),
+    decide: (id: string, action: 'approve' | 'reject') => apiClient.request<{ return: SaleReturn }>(`/returns/${id}`, { method: 'PATCH', body: JSON.stringify({ action }) }, { shop: true }),
+  },
+  stockAdjustments: {
+    list: () => apiClient.request<{ adjustments: StockAdjustment[] }>('/stock-adjustments', {}, { shop: true }),
+    create: (data: { productId: string; quantityDelta: number; reason: string; notes?: string }) => apiClient.request<{ adjustment: StockAdjustment }>('/stock-adjustments', json(data), { shop: true }),
+    decide: (id: string, action: 'approve' | 'reject') => apiClient.request<{ adjustment: StockAdjustment }>('/stock-adjustments', { method: 'PATCH', body: JSON.stringify({ id, action }) }, { shop: true }),
+  },
   pos: {
     sync: (sales: Array<{ clientTempId: string; items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number }>; totalAmount: number; customerId?: string; createdAt?: string }>) => apiClient.request<{ synced: Array<{ clientTempId: string; serverId: string; orderId: string; status: 'created' | 'existing' }>; errors: Array<{ clientTempId: string; error: string }> }>('/pos/sync', json({ sales }), { shop: true }),
   },
@@ -543,7 +592,7 @@ export const api = {
     orders: (shopName: string, token: string) => apiClient.request<{ orders: Sale[] }>(`/customer/orders?shopName=${encodeURIComponent(shopName)}`, { headers: { Authorization: `Bearer ${token}` } }, { auth: false }),
     order: (shopName: string, orderId: string, token: string) => apiClient.request<{ order: Sale }>(`/customer/orders/${encodeURIComponent(orderId)}?shopName=${encodeURIComponent(shopName)}`, { headers: { Authorization: `Bearer ${token}` } }, { auth: false }),
     publicOrder: (shopName: string, orderId: string) => apiClient.request<{ order: Sale }>(`/storefront/${encodeURIComponent(shopName)}/order/${encodeURIComponent(orderId)}`, {}, { auth: false }),
-    checkout: (data: { shopName: string; items: Array<{ productId: string; quantity: number; unitMode?: 'piece' | 'pack'; packQuantity?: number }>; customerId?: string; customer?: { name: string; email?: string; phone: string }; note?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; amountPaid?: number }) => apiClient.request<{ success: boolean; orderId: string; paymentType?: string }>('/sales/online', json(data), { auth: false }),
+    checkout: (data: { shopName: string; items: Array<{ productId: string; quantity: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; productUnitId?: string; unitQuantity?: number }>; customerId?: string; customer?: { name: string; email?: string; phone: string }; note?: string; paymentType?: 'full' | 'installment'; paymentMethod?: 'cash' | 'bank_transfer' | 'card'; amountPaid?: number; deliveryFee?: number; deliveryAddress?: string; deliveryRecipient?: string }) => apiClient.request<{ success: boolean; orderId: string; paymentType?: string }>('/sales/online', json(data), { auth: false }),
     uploadProof: async (file: { uri: string; name: string; type: string }, orderId: string, installmentId?: string, token?: string) => {
       const form = new FormData();
       form.append('file', file as unknown as Blob);

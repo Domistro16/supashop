@@ -12,6 +12,7 @@
  */
 
 import { prisma } from '@server/prisma';
+import { recordStockMovement } from '@server/services/inventoryLedger.service';
 
 export async function getRootShopId(shopId: string): Promise<string> {
     const shop = await prisma.shop.findUnique({
@@ -244,6 +245,11 @@ export async function completeStockTransfer(transferId: string): Promise<void> {
                 where: { id: src.id },
                 data: { stock: { decrement: item.quantity } },
             });
+            await recordStockMovement(tx, {
+                shopId: transfer.fromShopId, productId: src.id, quantityDelta: -item.quantity,
+                movementType: 'transfer_out', referenceType: 'stock_transfer', referenceId: transferId,
+                createdById: transfer.createdByUserId,
+            });
 
             let toProductId = item.toProductId;
             if (!toProductId) {
@@ -271,6 +277,11 @@ export async function completeStockTransfer(transferId: string): Promise<void> {
             await tx.product.update({
                 where: { id: toProductId },
                 data: { stock: { increment: item.quantity } },
+            });
+            await recordStockMovement(tx, {
+                shopId: transfer.toShopId, productId: toProductId, quantityDelta: item.quantity,
+                movementType: 'transfer_in', referenceType: 'stock_transfer', referenceId: transferId,
+                createdById: transfer.createdByUserId,
             });
         }
 

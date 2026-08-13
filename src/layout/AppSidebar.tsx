@@ -109,6 +109,11 @@ const navItems: NavItem[] = [
     path: "/suppliers",
   },
   {
+    icon: <ShoppingCart />,
+    name: "Purchase Orders",
+    path: "/purchase-orders",
+  },
+  {
     icon: <Shield />,
     name: "Roles & Permissions",
     path: "/roles",

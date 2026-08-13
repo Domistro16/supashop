@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { verifyAuth, getShopId } from '@server/middleware/auth';
 import { applySaleToLoyalty } from '@server/services/loyalty';
+import { assertStockAvailable, recordStockMovement } from '@server/services/inventoryLedger.service';
+import { priceSaleLines } from '@server/services/pricing.service';
 
 interface OfflineSaleItem {
   productId: string;
   quantity: number;
   price: number;
   discountPercent?: number;
+  unitMode?: 'piece' | 'pack';
+  packQuantity?: number;
 }
 
 interface OfflineSale {
@@ -157,8 +161,17 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Create sale and sync record in a transaction
+        const pricedLines = await priceSaleLines(prisma, shopId, customerId, offlineSale.items);
+        const authoritativeTotal = Math.round(pricedLines.reduce((sum, line) => sum + line.lineTotal, 0) * 100) / 100;
+        if (Math.abs(Number(offlineSale.totalAmount) - authoritativeTotal) > 0.01) {
+          response.errors.push({ clientTempId: offlineSale.clientTempId, error: `Offline price is stale. Current total is ₦${authoritativeTotal.toLocaleString()}; review this sale before syncing.` });
+          continue;
+        }
+
+        // Create sale and sync record in a transaction. Conflicting stock is
+        // retained in the offline queue for a manager to reconcile.
         const result = await prisma.$transaction(async (tx) => {
+          await assertStockAvailable(tx, shopId, pricedLines.map((line) => ({ productId: line.productId, quantity: line.quantity })));
           // Create sale
           const newSale = await tx.sale.create({
             data: {
@@ -166,23 +179,29 @@ export async function POST(request: NextRequest) {
               shopId,
               staffId: authResult.user!.id,
               customerId: customerId,
-              totalAmount: offlineSale.totalAmount,
+              totalAmount: authoritativeTotal,
             },
           });
 
           // Create sale items and update product stock
-          for (const item of offlineSale.items) {
+          for (const item of pricedLines) {
             await tx.saleItem.create({
               data: {
                 saleId: newSale.id,
                 productId: item.productId,
                 quantity: item.quantity,
+                unitMode: item.unitMode,
+                packQuantity: item.packQuantity,
+                packSize: item.packSize,
+                packName: item.packName,
+                packPrice: item.packPrice,
+                productUnitId: item.productUnitId,
                 price: item.price,
-                discountPercent: item.discountPercent || 0,
+                costPrice: item.costPrice,
+                discountPercent: item.discountPercent,
               },
             });
 
-            // Decrease product stock (may go negative for offline sales)
             await tx.product.update({
               where: { id: item.productId },
               data: {
@@ -191,6 +210,7 @@ export async function POST(request: NextRequest) {
                 },
               },
             });
+            await recordStockMovement(tx, { shopId, productId: item.productId, quantityDelta: -item.quantity, movementType: 'sale', referenceType: 'sale', referenceId: newSale.id, createdById: authResult.user!.id, notes: 'Offline sale sync' });
           }
 
           // Create sync record for idempotency
@@ -212,7 +232,7 @@ export async function POST(request: NextRequest) {
                 saleId: newSale.id,
                 orderId: newSale.orderId,
                 clientTempId: offlineSale.clientTempId,
-                totalAmount: offlineSale.totalAmount.toString(),
+                totalAmount: authoritativeTotal.toString(),
                 itemCount: offlineSale.items.length,
               },
             },
@@ -233,7 +253,7 @@ export async function POST(request: NextRequest) {
               await prisma.customer.update({
                 where: { id: customerId },
                 data: {
-                  totalSpent: { increment: Number(offlineSale.totalAmount) },
+                  totalSpent: { increment: authoritativeTotal },
                   visitCount: { increment: 1 },
                   lastVisit: new Date(),
                 },
@@ -242,7 +262,7 @@ export async function POST(request: NextRequest) {
               await applySaleToLoyalty({
                 customerId,
                 shopId,
-                totalAmount: Number(offlineSale.totalAmount),
+                totalAmount: authoritativeTotal,
               });
             }
           } catch (error) {

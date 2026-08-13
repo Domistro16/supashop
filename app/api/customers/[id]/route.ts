@@ -74,7 +74,7 @@ export async function PUT(
 
     const { id } = await params;
     const body = await request.json();
-    const { name, email, phone, address, notes, tags } = body;
+    const { name, email, phone, address, notes, tags, creditApproved, creditLimit, creditDueDays, priceListId } = body;
 
     const existing = await prisma.customer.findUnique({
       where: { id },
@@ -82,6 +82,10 @@ export async function PUT(
 
     if (!existing || existing.shopId !== shopId) {
       return NextResponse.json({ error: 'Customer not found' }, { status: 404 });
+    }
+    if (priceListId) {
+      const priceList = await prisma.priceList.findFirst({ where: { id: priceListId, shopId }, select: { id: true } });
+      if (!priceList) return NextResponse.json({ error: 'Price list not found' }, { status: 404 });
     }
 
     // Check for duplicate phone or email (excluding current customer)
@@ -113,6 +117,10 @@ export async function PUT(
         address,
         notes,
         tags,
+        ...(creditApproved !== undefined ? { creditApproved: Boolean(creditApproved) } : {}),
+        ...(creditLimit !== undefined ? { creditLimit: Math.max(0, Number(creditLimit) || 0) } : {}),
+        ...(creditDueDays !== undefined ? { creditDueDays: Math.max(1, Math.floor(Number(creditDueDays) || 7)) } : {}),
+        ...(priceListId !== undefined ? { priceListId: priceListId || null } : {}),
       },
       include: {
         loyaltyPoint: true,

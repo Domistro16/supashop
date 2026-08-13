@@ -56,6 +56,7 @@ export interface Product {
   packSize?: number;
   packName?: string | null;
   packPrice?: string | number | null;
+  units?: ProductUnit[];
   createdAt: string;
   updatedAt: string;
 }
@@ -93,7 +94,7 @@ export interface Sale {
     };
   }[];
   // Payment tracking
-  paymentType?: 'full' | 'installment';
+  paymentType?: 'full' | 'installment' | 'credit';
   paymentMethod?: 'cash' | 'bank_transfer' | 'card';
   bankName?: string;
   accountNumber?: string;
@@ -104,6 +105,26 @@ export interface Sale {
   proofOfPayment?: string | null; // URL to uploaded receipt image
   isOnlineOrder?: boolean;
   orderStatus?: string;
+  creditDueDate?: string | null;
+  deliveryAddress?: string | null;
+  deliveryFee?: string | number | null;
+  deliveryRecipient?: string | null;
+  riderName?: string | null;
+  dispatchedAt?: string | null;
+  deliveredAt?: string | null;
+  proofOfDelivery?: string | null;
+}
+
+export interface ProductUnit {
+  id: string;
+  productId: string;
+  name: string;
+  conversionFactor: number;
+  sellingPrice: string | number;
+  purchaseCost?: string | number | null;
+  minimumOrderQty: number;
+  orderMultiple: number;
+  priceTiers?: Array<{ id: string; minQuantity: number; maxQuantity?: number | null; price: string | number }>;
 }
 
 export interface SaleItem {
@@ -142,6 +163,14 @@ export interface InstallmentInput {
   bankName?: string;
   accountNumber?: string;
   notes?: string;
+}
+
+export interface PurchaseOrder {
+  id: string; poNumber: string; supplierId: string; shopId: string; status: string;
+  totalAmount: string | number; amountPaid?: string | number; transportCost?: string | number;
+  supplierInvoiceNumber?: string | null; expectedAt?: string | null; dueDate?: string | null; notes?: string | null; createdAt: string;
+  supplier?: { id: string; name: string };
+  items?: Array<{ id: string; productId: string; quantityOrdered: number; quantityReceived: number; unitCost: string | number; product?: { id: string; name: string } }>;
 }
 
 export interface Staff {
@@ -437,6 +466,10 @@ export const products = {
 
 };
 
+export const catalogueImport = {
+  map: async (headers: string[], rows: string[][]): Promise<{ mapping: Record<string, string> }> => apiCall('/catalogue-import/map', { method: 'POST', body: JSON.stringify({ headers, rows }) }, true),
+};
+
 // ============================================
 // Sales API
 // ============================================
@@ -451,10 +484,10 @@ export const sales = {
   },
 
   create: async (data: {
-    items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number }>;
+    items: Array<{ productId: string; quantity: number; price: number; discountPercent?: number; unitMode?: 'piece' | 'pack'; packQuantity?: number; productUnitId?: string; unitQuantity?: number }>;
     totalAmount: number;
     customerId?: string;
-    paymentType?: 'full' | 'installment';
+    paymentType?: 'full' | 'installment' | 'credit';
     paymentMethod?: 'cash' | 'bank_transfer' | 'card';
     bankName?: string;
     accountNumber?: string;
@@ -462,6 +495,7 @@ export const sales = {
     notes?: string;
     installments?: InstallmentInput[];
     pointsRedeemed?: number;
+    creditDueDate?: string;
   }): Promise<Sale> => {
     return apiCall('/sales', {
       method: 'POST',
@@ -492,6 +526,14 @@ export const sales = {
       body: JSON.stringify(data),
     }, true);
   },
+};
+
+export const purchaseOrders = {
+  list: async (): Promise<{ purchaseOrders: PurchaseOrder[] }> => apiCall('/purchase-orders', {}, true),
+  create: async (data: { supplierId: string; items: Array<{ productId: string; quantityOrdered: number; unitCost: number }>; notes?: string; supplierInvoiceNumber?: string; expectedAt?: string; transportCost?: number; amountPaid?: number; dueDate?: string }): Promise<{ purchaseOrder: PurchaseOrder }> => apiCall('/purchase-orders', { method: 'POST', body: JSON.stringify(data) }, true),
+  send: async (id: string): Promise<{ purchaseOrder: PurchaseOrder }> => apiCall(`/purchase-orders/${id}/send`, { method: 'POST' }, true),
+  receive: async (id: string, items?: Array<{ itemId: string; quantityReceived: number }>): Promise<{ purchaseOrder: PurchaseOrder }> => apiCall(`/purchase-orders/${id}/receive`, { method: 'POST', body: JSON.stringify({ items }) }, true),
+  cancel: async (id: string): Promise<{ purchaseOrder: PurchaseOrder }> => apiCall(`/purchase-orders/${id}/cancel`, { method: 'POST' }, true),
 };
 
 // ============================================
@@ -1294,6 +1336,7 @@ export const api = {
   branches: branchesApi,
   stockTransfers: stockTransfersApi,
   expenses,
+  purchaseOrders,
 };
 
 export default api;

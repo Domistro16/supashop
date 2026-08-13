@@ -64,7 +64,7 @@ export async function PUT(
 
     const { id } = await params;
     const body = await request.json();
-    const { notes, items } = body;
+    const { notes, items, supplierInvoiceNumber, expectedAt, transportCost, amountPaid, dueDate } = body;
 
     const existingPO = await prisma.purchaseOrder.findFirst({
       where: { id, shopId },
@@ -102,7 +102,8 @@ export async function PUT(
             throw new Error(`Product ${item.productId} not found`);
           }
 
-          const unitCost = item.unitCost || Number(product.price);
+          const unitCost = item.unitCost ?? Number(product.costPrice ?? 0);
+          if (!Number.isFinite(Number(unitCost)) || Number(unitCost) <= 0) throw new Error(`Enter a supplier unit cost for ${product.name}`);
           newTotal += unitCost * item.quantityOrdered;
 
           await tx.purchaseOrderItem.create({
@@ -120,13 +121,25 @@ export async function PUT(
           data: {
             totalAmount: newTotal,
             notes: notes !== undefined ? notes : existingPO.notes,
+            ...(supplierInvoiceNumber !== undefined ? { supplierInvoiceNumber: supplierInvoiceNumber || null } : {}),
+            ...(expectedAt !== undefined ? { expectedAt: expectedAt ? new Date(expectedAt) : null } : {}),
+            ...(transportCost !== undefined ? { transportCost: Math.max(0, Number(transportCost) || 0) } : {}),
+            ...(amountPaid !== undefined ? { amountPaid: Math.max(0, Number(amountPaid) || 0) } : {}),
+            ...(dueDate !== undefined ? { dueDate: dueDate ? new Date(dueDate) : null } : {}),
           },
         });
       });
-    } else if (notes !== undefined) {
+    } else if (notes !== undefined || supplierInvoiceNumber !== undefined || expectedAt !== undefined || transportCost !== undefined || amountPaid !== undefined || dueDate !== undefined) {
       await prisma.purchaseOrder.update({
         where: { id },
-        data: { notes },
+        data: {
+          notes,
+          ...(supplierInvoiceNumber !== undefined ? { supplierInvoiceNumber: supplierInvoiceNumber || null } : {}),
+          ...(expectedAt !== undefined ? { expectedAt: expectedAt ? new Date(expectedAt) : null } : {}),
+          ...(transportCost !== undefined ? { transportCost: Math.max(0, Number(transportCost) || 0) } : {}),
+          ...(amountPaid !== undefined ? { amountPaid: Math.max(0, Number(amountPaid) || 0) } : {}),
+          ...(dueDate !== undefined ? { dueDate: dueDate ? new Date(dueDate) : null } : {}),
+        },
       });
     }
 

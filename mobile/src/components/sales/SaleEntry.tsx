@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { FileImage, Minus, Package, Plus, Sparkles, Trash2 } from 'lucide-react-native';
+import { FileImage, Minus, Package, Plus, Sparkles, Trash2, UserPlus } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { api, Customer, Product, Sale } from '@/lib/api';
 import { isNetworkFailure, queueOfflineSale } from '@/lib/offlineSales';
@@ -76,6 +76,7 @@ function SaleEntryBody({ mode, products, customers, quickProduct, initialProduct
   const [productSearch, setProductSearch] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerId, setCustomerId] = useState('');
+  const [saleCustomers, setSaleCustomers] = useState<Customer[]>(customers);
   const [paymentType, setPaymentType] = useState<PaymentType>('full');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [transferNotes, setTransferNotes] = useState('');
@@ -94,7 +95,8 @@ function SaleEntryBody({ mode, products, customers, quickProduct, initialProduct
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedCustomer = customers.find((customer) => customer.id === customerId) || null;
+  useEffect(() => { setSaleCustomers(customers); }, [customers]);
+  const selectedCustomer = saleCustomers.find((customer) => customer.id === customerId) || null;
   const canGiveDiscount = mode === 'record' && Boolean(currentShop && (currentShop.role === 'owner' || currentShop.permissions.includes('sales:discount')));
 
   useEffect(() => {
@@ -144,8 +146,8 @@ function SaleEntryBody({ mode, products, customers, quickProduct, initialProduct
   const matchingCustomers = useMemo(() => {
     const term = customerSearch.trim().toLowerCase();
     if (!term) return [];
-    return customers.filter((customer) => [customer.name, customer.phone, customer.email].some((value) => value?.toLowerCase().includes(term))).slice(0, 8);
-  }, [customerSearch, customers]);
+    return saleCustomers.filter((customer) => [customer.name, customer.phone, customer.email].some((value) => value?.toLowerCase().includes(term))).slice(0, 8);
+  }, [customerSearch, saleCustomers]);
 
   const addProduct = (product: Product) => {
     setLines((current) => current.some((line) => line.product.id === product.id) ? current : [...current, lineFor(product)]);
@@ -330,7 +332,7 @@ function SaleEntryBody({ mode, products, customers, quickProduct, initialProduct
 
     {mode === 'record' ? <Card style={{ gap: 10 }}><View style={styles.inlineSpace}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.subheading, { color: theme.text }]}>AI Cashier</AppText><AppText style={[type.caption, { color: theme.textMuted }]}>Describe the sale and review the live-data draft before recording it.</AppText></View><Sparkles size={20} color={theme.brand} /></View><Input label="What was sold?" value={cashierInstruction} onChangeText={setCashierInstruction} placeholder="e.g. Two Coke, one bread for Ada, paid cash" multiline style={styles.notesInput} /><Button label="Create review draft" small variant="secondary" loading={cashierLoading} disabled={cashierLoading} icon={<Sparkles size={15} color={theme.text} />} onPress={() => void createCashierDraft()} />{cashierNotice ? <AppText style={[type.caption, { color: theme.warning }]}>{cashierNotice}</AppText> : null}</Card> : null}
 
-    <CustomerChooser customers={customers} selectedCustomer={selectedCustomer} search={customerSearch} matches={matchingCustomers} onSearch={setCustomerSearch} onSelect={selectCustomer} onClear={() => { setCustomerId(''); setCustomerSearch(''); }} />
+    <CustomerChooser customers={saleCustomers} selectedCustomer={selectedCustomer} search={customerSearch} matches={matchingCustomers} onSearch={setCustomerSearch} onSelect={selectCustomer} onCreated={(customer) => { setSaleCustomers((current) => [customer, ...current]); selectCustomer(customer); }} onClear={() => { setCustomerId(''); setCustomerSearch(''); }} />
 
     {mode === 'record' ? <Card style={{ gap: 10 }}><AppText style={[type.subheading, { color: theme.text }]}>Add products</AppText><SearchField value={productSearch} onChangeText={setProductSearch} placeholder="Search products by name, category or barcode" />{matchingProducts.map((product) => <Pressable key={product.id} onPress={() => addProduct(product)} style={[styles.resultRow, { borderColor: theme.border, backgroundColor: theme.surfaceMuted }]}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.bodyMedium, { color: theme.text }]} numberOfLines={1}>{product.name}</AppText><AppText style={[type.caption, { color: theme.textMuted }]} numberOfLines={1}>{product.categoryName || 'Uncategorised'} · {product.stock} available</AppText></View><AppText style={[type.bodyMedium, { color: theme.brand }]}>{formatMoney(product.price)}</AppText></Pressable>)}</Card> : null}
 
@@ -348,9 +350,11 @@ function SaleEntryBody({ mode, products, customers, quickProduct, initialProduct
   </View>;
 }
 
-function CustomerChooser({ customers, selectedCustomer, search, matches, onSearch, onSelect, onClear }: { customers: Customer[]; selectedCustomer: Customer | null; search: string; matches: Customer[]; onSearch: (value: string) => void; onSelect: (customer: Customer) => void; onClear: () => void }) {
+function CustomerChooser({ customers, selectedCustomer, search, matches, onSearch, onSelect, onCreated, onClear }: { customers: Customer[]; selectedCustomer: Customer | null; search: string; matches: Customer[]; onSearch: (value: string) => void; onSelect: (customer: Customer) => void; onCreated: (customer: Customer) => void; onClear: () => void }) {
   const { theme } = useTheme();
-  return <Card style={{ gap: 9 }}><View style={styles.inlineSpace}><View><AppText style={[type.subheading, { color: theme.text }]}>Customer (optional)</AppText><AppText style={[type.caption, { color: theme.textMuted }]}>Choose a live customer to track this sale.</AppText></View>{selectedCustomer ? <Button label="Clear" small variant="ghost" onPress={onClear} /> : null}</View>{selectedCustomer ? <View style={[styles.selectedCustomer, { backgroundColor: theme.successSoft }]}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.bodyMedium, { color: theme.text }]}>{selectedCustomer.name}</AppText><AppText style={[type.caption, { color: theme.textMuted }]}>{selectedCustomer.phone || selectedCustomer.email || 'No phone or email'}</AppText></View><AppText style={[type.caption, { color: theme.success }]}>{selectedCustomer.loyaltyPoint?.points || 0} pts</AppText></View> : <><SearchField value={search} onChangeText={onSearch} placeholder={customers.length ? 'Search customers by name, phone or email' : 'No live customers yet'} editable={customers.length > 0} />{matches.map((customer) => <Pressable key={customer.id} onPress={() => onSelect(customer)} style={[styles.resultRow, { borderColor: theme.border, backgroundColor: theme.surfaceMuted }]}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.bodyMedium, { color: theme.text }]}>{customer.name}</AppText><AppText style={[type.caption, { color: theme.textMuted }]} numberOfLines={1}>{customer.phone || customer.email || 'No contact details'}</AppText></View><AppText style={[type.caption, { color: theme.textSubtle }]}>{customer.loyaltyPoint?.points || 0} pts</AppText></Pressable>)}</>}</Card>;
+  const [open, setOpen] = useState(false); const [form, setForm] = useState({ name: '', phone: '', email: '' }); const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
+  const create = async () => { if (!form.name.trim()) return setError('Customer name is required.'); setSaving(true); setError(null); try { const result = await api.customers.create({ name: form.name.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined }); onCreated(result.customer); setForm({ name: '', phone: '', email: '' }); setOpen(false); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to create customer.'); } finally { setSaving(false); } };
+  return <Card style={{ gap: 9 }}><View style={styles.inlineSpace}><View><AppText style={[type.subheading, { color: theme.text }]}>Customer (optional)</AppText><AppText style={[type.caption, { color: theme.textMuted }]}>Choose or create a customer for this sale.</AppText></View><View style={{ flexDirection: 'row', gap: 6 }}>{selectedCustomer ? <Button label="Clear" small variant="ghost" onPress={onClear} /> : null}<Button label="New" small variant="secondary" icon={<UserPlus size={14} color={theme.brand} />} onPress={() => { setError(null); setOpen(true); }} /></View></View>{selectedCustomer ? <View style={[styles.selectedCustomer, { backgroundColor: theme.successSoft }]}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.bodyMedium, { color: theme.text }]}>{selectedCustomer.name}</AppText><AppText style={[type.caption, { color: theme.textMuted }]}>{selectedCustomer.phone || selectedCustomer.email || 'No phone or email'}</AppText></View><AppText style={[type.caption, { color: theme.success }]}>{selectedCustomer.loyaltyPoint?.points || 0} pts</AppText></View> : <><SearchField value={search} onChangeText={onSearch} placeholder={customers.length ? 'Search customers by name, phone or email' : 'No customers yet — create one'} editable={customers.length > 0} />{matches.map((customer) => <Pressable key={customer.id} onPress={() => onSelect(customer)} style={[styles.resultRow, { borderColor: theme.border, backgroundColor: theme.surfaceMuted }]}><View style={{ flex: 1, minWidth: 0 }}><AppText style={[type.bodyMedium, { color: theme.text }]}>{customer.name}</AppText><AppText style={[type.caption, { color: theme.textMuted }]} numberOfLines={1}>{customer.phone || customer.email || 'No contact details'}</AppText></View><AppText style={[type.caption, { color: theme.textSubtle }]}>{customer.loyaltyPoint?.points || 0} pts</AppText></Pressable>)}</>}<Modal transparent visible={open} animationType="slide" onRequestClose={() => setOpen(false)}><Pressable onPress={() => setOpen(false)} style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} /><View style={[styles.customerSheet, { backgroundColor: theme.surface }]}><AppText style={[type.heading, { color: theme.text }]}>Create customer</AppText><Input label="Name" value={form.name} onChangeText={(name) => setForm((current) => ({ ...current, name }))} placeholder="Customer name" autoFocus /><Input label="Phone (optional)" value={form.phone} onChangeText={(phone) => setForm((current) => ({ ...current, phone }))} keyboardType="phone-pad" placeholder="080…" /><Input label="Email (optional)" value={form.email} onChangeText={(email) => setForm((current) => ({ ...current, email }))} autoCapitalize="none" keyboardType="email-address" />{error ? <AppText style={[type.caption, { color: theme.danger }]}>{error}</AppText> : null}<View style={styles.actions}><Button label="Cancel" small variant="outline" onPress={() => setOpen(false)} style={{ flex: 1 }} /><Button label="Create & select" small loading={saving} onPress={() => void create()} style={{ flex: 1 }} /></View></View></Modal></Card>;
 }
 
 function SaleLineCard({ line, quick, canGiveDiscount, onUpdate, onRemove }: { line: SaleLine; quick: boolean; canGiveDiscount: boolean; onUpdate: (update: Partial<SaleLine>) => void; onRemove: () => void }) {
@@ -410,6 +414,7 @@ const styles = StyleSheet.create({
   inlineSpace: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   resultRow: { minHeight: 56, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 10 },
   selectedCustomer: { minHeight: 54, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  customerSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: radius.xxl, borderTopRightRadius: radius.xxl, padding: space.lg, paddingBottom: space.xxxl, gap: 12 },
   loyalty: { gap: 10 },
   segmented: { minHeight: 42, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, padding: 3, flexDirection: 'row', gap: 3 },
   segment: { flex: 1, minWidth: 0, minHeight: 34, borderRadius: 7, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },

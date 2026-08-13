@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { supplierId, items, notes } = body;
+    const { supplierId, items, notes, supplierInvoiceNumber, expectedAt, transportCost = 0, amountPaid = 0, dueDate } = body;
 
     if (!supplierId) {
       return NextResponse.json({ error: 'Supplier ID is required' }, { status: 400 });
@@ -101,7 +101,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: `Product ${item.productId} not found` }, { status: 404 });
       }
 
-      const unitCost = item.unitCost || Number(product.price);
+      const unitCost = item.unitCost ?? Number(product.costPrice ?? 0);
+      if (!Number.isFinite(Number(unitCost)) || Number(unitCost) <= 0) {
+        return NextResponse.json({ error: `Enter a supplier unit cost for ${product.name}` }, { status: 400 });
+      }
       totalAmount += unitCost * item.quantityOrdered;
 
       validatedItems.push({
@@ -120,6 +123,11 @@ export async function POST(request: NextRequest) {
           supplierId,
           totalAmount,
           notes: notes || null,
+          supplierInvoiceNumber: supplierInvoiceNumber || null,
+          expectedAt: expectedAt ? new Date(expectedAt) : null,
+          transportCost: Math.max(0, Number(transportCost) || 0),
+          amountPaid: Math.max(0, Number(amountPaid) || 0),
+          dueDate: dueDate ? new Date(dueDate) : null,
           status: 'draft',
         },
       });
