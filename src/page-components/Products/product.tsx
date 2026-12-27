@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import Spinner from "@/components/ui/Spinner";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { set } from "zod";
-import { record_sale } from "@/supabaseClient";
+import { record_sale } from "@/lib/shopClient";
 import CustomerSearchSelect from "@/components/customers/CustomerSearchSelect";
 import { catalogueImport, Customer, InstallmentInput, products as productApi } from "@/lib/api";
 import jsPDF from "jspdf";

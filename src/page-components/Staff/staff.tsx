@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DownloadIcon, LayoutGrid, Table as TableIcon } from "lucide-react";
-import { getProfiles } from "@/supabaseClient";
+import { getProfiles } from "@/lib/shopClient";
 import api from "@/lib/api";
 import { toast } from "sonner";
 const managerImg = "/images/user/manager.jpg";

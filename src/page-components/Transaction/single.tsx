@@ -6,7 +6,7 @@ import { DataTable } from "./DataTable2";
 import { columns, Item } from "./Columns2";
 import Badge from "@/components/ui/badge/Badge";
 import { Transaction } from "./Columns";
-import { getSaleItems, getSale, getShop } from "@/supabaseClient";
+import { getSaleItems, getSale, getShop } from "@/lib/shopClient";
 import { useEffect, useState, useRef, useMemo } from "react";
 import Spinner from "@/components/ui/Spinner";
 import api, { Installment } from "@/lib/api";

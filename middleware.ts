@@ -14,59 +14,79 @@ export const config = {
     ],
 }
 
+const EXCLUDED_PATHS = [
+    '/auth/',
+    '/dashboard',
+    '/pos',
+    '/reconciliation',
+    '/bank-reconciliation',
+    '/products',
+    '/sales',
+    '/customers',
+    '/staff',
+    '/suppliers',
+    '/purchase-orders',
+    '/reports',
+    '/roles',
+    '/profile',
+    '/calendar',
+    '/onboarding',
+]
+
+function extractShopSubdomain(rawHost: string): string | null {
+    const hostname = rawHost.split(':')[0].toLowerCase().trim()
+    if (!hostname) return null
+
+    const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || '').toLowerCase().trim()
+    if (rootDomain) {
+        if (hostname === rootDomain || hostname === `www.${rootDomain}` || hostname === `app.${rootDomain}`) {
+            return null
+        }
+        if (hostname.endsWith(`.${rootDomain}`)) {
+            const sub = hostname.slice(0, -(rootDomain.length + 1))
+            return sub && !sub.includes('.') ? sub : null
+        }
+    }
+
+    const parts = hostname.split('.')
+
+    // Hosted platform preview/production domains (Cloudflare Pages/Workers, Vercel, Render, etc.)
+    const isPlatformDomain =
+        hostname.endsWith('.pages.dev') ||
+        hostname.endsWith('.workers.dev') ||
+        hostname.endsWith('.vercel.app') ||
+        hostname.endsWith('.onrender.com') ||
+        hostname.endsWith('.trycloudflare.com')
+
+    if (isPlatformDomain) {
+        // e.g. supashop.pages.dev (3 parts) = main app; hulop.supashop.pages.dev (4+ parts) = shop subdomain
+        return parts.length > 3 ? parts[0] : null
+    }
+
+    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+        return parts.length > 1 ? parts[0] : null
+    }
+
+    // Standard custom domain: supashop.com (2 parts) = main app; hulop.supashop.com (3+ parts) = subdomain
+    if (parts.length > 2) {
+        return parts[0]
+    }
+
+    return null
+}
+
 export default async function middleware(req: NextRequest) {
     const url = req.nextUrl
-    const hostname = req.headers.get("host") || ""
+    const hostname = req.headers.get('x-forwarded-host') || req.headers.get('host') || ''
     const pathname = url.pathname
 
-    // Never rewrite these paths - they should always go to main app
-    const excludedPaths = ['/auth/', '/dashboard', '/products', '/sales', '/customers', '/staff', '/suppliers', '/reports', '/roles', '/profile', '/calendar']
-    const isExcludedPath = excludedPaths.some(path => pathname.startsWith(path))
-    if (isExcludedPath) {
+    if (EXCLUDED_PATHS.some((path) => pathname.startsWith(path))) {
         return NextResponse.next()
     }
 
-    // Allow for local development
-    // Hostname in local: "hulop.localhost:3000" or "localhost:3000"
-    const isLocal = hostname.includes("localhost")
+    const subdomain = extractShopSubdomain(hostname)
 
-    // Check for Vercel preview/production URLs (e.g., supashop.vercel.app)
-    // These should be treated as the main app, not as shop subdomains
-    const isVercelUrl = hostname.endsWith("vercel.app")
-
-    // Get the subdomain
-    let subdomain: string | null = null
-
-    if (isVercelUrl) {
-        // Vercel URLs: "supashop.vercel.app" or "hulop.supashop.vercel.app"
-        const parts = hostname.split(".")
-        // parts = ["supashop", "vercel", "app"] -> Length 3 -> Main App (no subdomain)
-        // parts = ["hulop", "supashop", "vercel", "app"] -> Length 4 -> Subdomain "hulop"
-        if (parts.length > 3) {
-            subdomain = parts[0]
-        }
-    } else if (isLocal) {
-        // Localhost logic: "localhost:3000" or "hulop.localhost:3000"
-        const parts = hostname.split(".")
-        // parts = ["localhost:3000"] -> Length 1 -> Main App
-        // parts = ["hulop", "localhost:3000"] -> Length 2 -> Subdomain "hulop"
-        if (parts.length > 1) {
-            subdomain = parts[0]
-        }
-    } else {
-        // Production logic (example.com)
-        // Hostname: "hulop.supashop.com"
-        const parts = hostname.split(".")
-        // Standard: ["hulop", "supashop", "com"] -> Subdomain is parts[0]
-        // If just "supashop.com" -> ["supashop", "com"] -> No subdomain (or check against root domain env)
-        if (parts.length > 2) {
-            subdomain = parts[0]
-        }
-    }
-
-    // If we have a subdomain, rewrite to /shop/[subdomain]
-    if (subdomain && subdomain !== "www" && subdomain !== "app") {
-        console.log(`Rewriting subdomain ${subdomain} to /shop/${subdomain}${pathname}`)
+    if (subdomain && subdomain !== 'www' && subdomain !== 'app') {
         return NextResponse.rewrite(new URL(`/shop/${subdomain}${pathname}`, req.url))
     }
 

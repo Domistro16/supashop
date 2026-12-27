@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import TransactionPage from '@/page-components/Transaction/transaction'
-import { getSales } from '@/supabaseClient'
+import { getSales } from '@/lib/shopClient'
 import { Transaction } from '@/page-components/Transaction/Columns'
 import Spinner from '@/components/ui/Spinner'
 import { DataRefreshProvider } from '@/context/DataRefreshContext'

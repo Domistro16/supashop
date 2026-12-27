@@ -1,9 +1,16 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { supabaseStorage, PROOF_BUCKET } from '@/lib/supabaseStorage';
+import { uploadToR2 } from '@/lib/r2Storage';
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5MB
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+const ALLOWED_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/heic',
+    'image/heif',
+    'application/pdf',
+];
 
 export async function POST(req: Request) {
     try {
@@ -21,7 +28,7 @@ export async function POST(req: Request) {
         }
 
         if (file.type && !ALLOWED_TYPES.includes(file.type)) {
-            return NextResponse.json({ error: 'Only image files are allowed' }, { status: 400 });
+            return NextResponse.json({ error: 'Only image or PDF receipt files are allowed' }, { status: 400 });
         }
 
         const sale = await prisma.sale.findUnique({
@@ -49,41 +56,25 @@ export async function POST(req: Request) {
             );
         }
 
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 8);
+        const rawExt = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+        const ext = rawExt || 'jpg';
         const subpath = installment ? `installments/${installment.id}` : 'sale';
-        const path = `${sale.shopId}/${sale.id}/${subpath}/${Date.now()}.${ext}`;
+        const key = `proof-of-payment/${sale.shopId}/${sale.id}/${subpath}/${Date.now()}.${ext}`;
 
         const arrayBuffer = await file.arrayBuffer();
         const bytes = new Uint8Array(arrayBuffer);
 
-        const { error: uploadError } = await supabaseStorage.storage
-            .from(PROOF_BUCKET)
-            .upload(path, bytes, {
-                contentType: file.type || 'image/jpeg',
-                upsert: false,
-                cacheControl: '3600',
-            });
-
-        if (uploadError) {
-            console.error('Supabase upload error:', uploadError);
-            return NextResponse.json({ error: uploadError.message || 'Upload failed' }, { status: 500 });
-        }
-
-        const { data: publicData } = supabaseStorage.storage
-            .from(PROOF_BUCKET)
-            .getPublicUrl(path);
-
-        const url = publicData?.publicUrl;
-        if (!url) {
-            return NextResponse.json({ error: 'Failed to get public URL' }, { status: 500 });
-        }
+        const { url } = await uploadToR2({
+            key,
+            body: bytes,
+            contentType: file.type || 'image/jpeg',
+        });
 
         if (installment) {
             await prisma.installment.update({
                 where: { id: installment.id },
                 data: { proofOfPayment: url },
             });
-            // Flip sale into review if it's still awaiting proof
             await prisma.sale.update({
                 where: { id: sale.id },
                 data: { orderStatus: 'payment_review' },
@@ -98,9 +89,9 @@ export async function POST(req: Request) {
             });
         }
 
-        return NextResponse.json({ success: true, url });
+        return NextResponse.json({ success: true, url, key });
     } catch (error: any) {
-        console.error('Upload Error:', error);
+        console.error('Cloudflare R2 upload error:', error);
         return NextResponse.json({ error: error?.message || 'Upload failed' }, { status: 500 });
     }
 }

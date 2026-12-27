@@ -92,12 +92,19 @@ const AppHeader: React.FC = () => {
             <ShopSelector />
           </div>
 
-          <Link href="/" className="lg:hidden">
+          <Link href="/dashboard" className="lg:hidden">
             <img
               className="w-8 h-8 rounded-lg"
               src="/logo.png"
               alt="Logo"
             />
+          </Link>
+
+          <Link
+            href="/pos"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition-colors lg:hidden"
+          >
+            + Sell
           </Link>
 
           <button
@@ -164,8 +171,8 @@ const AppHeader: React.FC = () => {
                 <input
                   ref={inputRef}
                   type="text"
-                  placeholder="Search or type command..."
-                  className="dark:bg-dark-900 h-9 w-full rounded-lg border border-gray-200 bg-transparent py-2 pl-10 pr-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-900 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800 xl:w-[380px]"
+                  placeholder="Search or jump to POS, cashbook, reports..."
+                  className="dark:bg-dark-900 h-9 w-full rounded-lg border border-gray-200 bg-transparent py-2 pl-10 pr-12 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-800 dark:bg-gray-900 dark:bg-white/[0.03] dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800 xl:w-[340px]"
                   onFocus={() => setIsCommandPaletteOpen(true)}
                 />
 
@@ -181,6 +188,20 @@ const AppHeader: React.FC = () => {
           className={`${isApplicationMenuOpen ? "flex" : "hidden"
             } items-center justify-between w-full gap-3 px-3 py-2.5 lg:flex shadow-theme-md lg:justify-end lg:px-0 lg:shadow-none`}
         >
+          <div className="hidden lg:flex items-center gap-2">
+            <Link
+              href="/reconciliation"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/80 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+            >
+              Daily Close
+            </Link>
+            <Link
+              href="/pos"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition-colors"
+            >
+              + New Sale
+            </Link>
+          </div>
           <div className="flex items-center gap-1.5 2xsm:gap-2">
             <OfflineQueueIndicator />
             {/* <!-- Dark Mode Toggler --> */}

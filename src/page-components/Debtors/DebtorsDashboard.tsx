@@ -6,7 +6,7 @@ import { toast } from 'react-hot-toast'
 import { Link } from '@/lib/react-router-compat'
 import { Button } from '@/components/ui/button'
 import Spinner from '@/components/ui/Spinner'
-import { getSales } from '@/supabaseClient'
+import { getSales } from '@/lib/shopClient'
 import api from '@/lib/api'
 
 type Debtor = {

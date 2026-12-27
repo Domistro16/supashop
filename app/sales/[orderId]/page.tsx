@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { getSales } from '@/supabaseClient'
+import { getSales } from '@/lib/shopClient'
 import { Transaction } from '@/page-components/Transaction/Columns'
 import Single from '@/page-components/Transaction/single'
 import Spinner from '@/components/ui/Spinner'

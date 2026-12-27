@@ -1,16 +1,20 @@
 'use client';
 import { useCart } from '../../_context/CartContext';
-import { Trash2, ArrowRight, Minus, Plus, User, LogIn, ShoppingBag } from 'lucide-react';
+import { Trash2, ArrowRight, Minus, Plus, User, LogIn, ShoppingBag, Copy, Check, Landmark, Banknote, CreditCard } from 'lucide-react';
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 
 interface StorefrontShopConfig {
     name: string;
     supportsBankTransfer: boolean;
+    transferBankName?: string | null;
+    transferAccountName?: string | null;
+    transferAccountNumber?: string | null;
 }
 
 export default function CartPage() {
@@ -20,11 +24,18 @@ export default function CartPage() {
     const router = useRouter();
 
     const [note, setNote] = useState('');
+    const [deliveryAddress, setDeliveryAddress] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [customerInfo, setCustomerInfo] = useState<{ id: string; name: string; email: string } | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [shopConfig, setShopConfig] = useState<StorefrontShopConfig | null>(null);
+    const [copiedAcct, setCopiedAcct] = useState(false);
+
+    // Quick guest checkout fields
+    const [guestName, setGuestName] = useState('');
+    const [guestPhone, setGuestPhone] = useState('');
+    const [guestEmail, setGuestEmail] = useState('');
 
     // Payment info state
     const [paymentType, setPaymentType] = useState<'full' | 'installment'>('full');
@@ -62,16 +73,21 @@ export default function CartPage() {
                     setShopConfig({ name: shopName, supportsBankTransfer: false });
                     return null;
                 }
-
                 return res.json();
             })
             .then(data => {
                 if (!data) return;
-
+                const supports = Boolean(data.supportsBankTransfer);
                 setShopConfig({
                     name: data.name,
-                    supportsBankTransfer: Boolean(data.supportsBankTransfer),
+                    supportsBankTransfer: supports,
+                    transferBankName: data.transferBankName || null,
+                    transferAccountName: data.transferAccountName || null,
+                    transferAccountNumber: data.transferAccountNumber || null,
                 });
+                if (supports) {
+                    setPaymentMethod('bank_transfer');
+                }
             })
             .catch(() => {
                 setShopConfig({ name: shopName, supportsBankTransfer: false });
@@ -86,21 +102,33 @@ export default function CartPage() {
                 setInitialPayment('');
                 return;
             }
-
             if (paymentMethod !== 'bank_transfer') {
                 setPaymentMethod('bank_transfer');
             }
         }
     }, [paymentMethod, paymentType, shopConfig?.supportsBankTransfer]);
 
+    const copyAccountNumber = async () => {
+        if (!shopConfig?.transferAccountNumber) return;
+        try {
+            await navigator.clipboard.writeText(shopConfig.transferAccountNumber);
+            setCopiedAcct(true);
+            toast.success('Account number copied');
+            setTimeout(() => setCopiedAcct(false), 2000);
+        } catch {
+            toast.error('Unable to copy');
+        }
+    };
+
     const handleSubmitOrder = async (e: React.FormEvent) => {
         e.preventDefault();
         if (items.length === 0) return;
 
-        if (!isAuthenticated || !customerInfo) {
-            toast.error('Please sign in to place an order');
-            router.push(`/shop/${shopName}/signin`);
-            return;
+        if (!isAuthenticated) {
+            if (!guestName.trim() || !guestPhone.trim()) {
+                toast.error('Please enter your name and phone number to complete checkout');
+                return;
+            }
         }
 
         if (paymentType === 'installment' && !shopConfig?.supportsBankTransfer) {
@@ -120,7 +148,7 @@ export default function CartPage() {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
                 },
                 body: JSON.stringify({
                     shopName,
@@ -131,7 +159,17 @@ export default function CartPage() {
                         unitMode: i.unitMode,
                         packQuantity: i.unitMode === 'pack' ? i.unitQuantity : undefined,
                     })),
-                    customerId: customerInfo.id,
+                    ...(isAuthenticated && customerInfo
+                        ? { customerId: customerInfo.id }
+                        : {
+                            customer: {
+                                name: guestName.trim(),
+                                phone: guestPhone.trim(),
+                                email: guestEmail.trim() || undefined,
+                            },
+                        }),
+                    deliveryAddress: deliveryAddress.trim() || undefined,
+                    deliveryRecipient: isAuthenticated ? customerInfo?.name : guestName.trim(),
                     note,
                     paymentType,
                     paymentMethod,
@@ -146,7 +184,7 @@ export default function CartPage() {
             }
 
             clearCart();
-            toast.success('Order placed successfully!');
+            toast.success('Order placed! Upload your transfer receipt on the next screen if paying by transfer.');
             router.push(`/shop/${shopName}/order/${data.orderId}`);
         } catch (error) {
             console.error(error);
@@ -162,11 +200,10 @@ export default function CartPage() {
         setIsAuthenticated(false);
         setCustomerInfo(null);
         toast.success('Signed out');
-        router.push(`/shop/${shopName}/signin`);
     };
 
     const formatPrice = (price: number) => {
-        return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(price);
+        return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(price);
     };
 
     const quantityLabel = (item: typeof items[number]) => item.unitMode === 'pack'
@@ -192,7 +229,7 @@ export default function CartPage() {
                     <ShoppingBag className="w-10 h-10 text-gray-400 dark:text-gray-500" />
                 </div>
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Your cart is empty</h2>
-                <p className="text-gray-500 dark:text-gray-400 mb-6">Looks like you haven't added anything yet.</p>
+                <p className="text-gray-500 dark:text-gray-400 mb-6">Looks like you haven&apos;t added anything yet.</p>
                 <Button asChild>
                     <Link href={`/shop/${shopName}`}>
                         <ArrowRight className="w-4 h-4 mr-2" />
@@ -205,89 +242,57 @@ export default function CartPage() {
 
     return (
         <div className="max-w-5xl mx-auto px-4">
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white mb-6 sm:mb-8">Shopping Cart</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white mb-6">Checkout &amp; Cart</h1>
 
             <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
                 {/* Cart Items */}
-                <div className="flex-1 space-y-3 sm:space-y-4">
+                <div className="flex-1 space-y-3">
                     {items.map((item) => (
-                        <div key={item.id} className="bg-white dark:bg-gray-800 p-3 sm:p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
+                        <div key={item.id} className="bg-white dark:bg-gray-800 p-3.5 sm:p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-xs">
                             <div className="flex gap-3 sm:gap-4 items-start sm:items-center">
-                                {/* Product Image Placeholder */}
-                                <div className="bg-gray-100 dark:bg-gray-700 rounded-lg w-16 h-16 sm:w-20 sm:h-20 flex-shrink-0 flex items-center justify-center">
-                                    <ShoppingBag className="w-6 h-6 sm:w-8 sm:h-8 text-gray-400 dark:text-gray-500" />
+                                <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 flex items-center justify-center">
+                                    <ShoppingBag className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                                 </div>
 
-                                {/* Product Info */}
                                 <div className="flex-1 min-w-0">
                                     <h3 className="font-semibold text-gray-900 dark:text-white text-sm sm:text-base truncate">
                                         {item.name}
                                     </h3>
-                                    <p className="text-blue-600 dark:text-blue-400 font-medium text-sm mt-1">
-                                        {formatPrice(item.unitMode === 'pack' ? (item.packPrice ?? item.price * Math.max(1, item.packSize || 1)) : item.price)}{item.unitMode === 'pack' ? ` / ${item.packName || 'pack'}` : ' / piece'}
+                                    <p className="text-blue-600 dark:text-blue-400 font-medium text-xs sm:text-sm mt-0.5">
+                                        {formatPrice(item.unitMode === 'pack' ? (item.packPrice ?? item.price * Math.max(1, item.packSize || 1)) : item.price)}
+                                        {item.unitMode === 'pack' ? ` / ${item.packName || 'pack'}` : ' / piece'}
                                     </p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{quantityLabel(item)}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                        {quantityLabel(item)} · Subtotal: <strong className="text-gray-900 dark:text-white">{formatPrice(lineTotal(item))}</strong>
+                                    </p>
 
-                                    {/* Mobile: Quantity & Delete */}
                                     <div className="flex items-center justify-between mt-3 sm:hidden">
                                         <div className="flex items-center gap-2">
-                                            <Button
-                                                variant="outline"
-                                                size="icon"
-                                                className="h-8 w-8 rounded-full dark:border-gray-600"
-                                                onClick={() => updateQuantity(item.id, -1)}
-                                            >
+                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -1)}>
                                                 <Minus className="w-3 h-3" />
                                             </Button>
-                                            <span className="min-w-12 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
-                                            <Button
-                                                variant="outline"
-                                                size="icon"
-                                                className="h-8 w-8 rounded-full dark:border-gray-600"
-                                                onClick={() => updateQuantity(item.id, 1)}
-                                            >
+                                            <span className="min-w-10 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
+                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, 1)}>
                                                 <Plus className="w-3 h-3" />
                                             </Button>
                                         </div>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => removeItem(item.id)}
-                                            className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                                        >
+                                        <Button variant="ghost" size="sm" onClick={() => removeItem(item.id)} className="text-red-500">
                                             <Trash2 className="w-4 h-4" />
                                         </Button>
                                     </div>
                                 </div>
 
-                                {/* Desktop: Quantity Controls */}
-                                <div className="hidden sm:flex items-center gap-3">
-                                    <Button
-                                        variant="outline"
-                                        size="icon"
-                                        className="h-8 w-8 rounded-full dark:border-gray-600"
-                                        onClick={() => updateQuantity(item.id, -1)}
-                                    >
+                                <div className="hidden sm:flex items-center gap-2">
+                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -1)}>
                                         <Minus className="w-3 h-3" />
                                     </Button>
-                                    <span className="min-w-12 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
-                                    <Button
-                                        variant="outline"
-                                        size="icon"
-                                        className="h-8 w-8 rounded-full dark:border-gray-600"
-                                        onClick={() => updateQuantity(item.id, 1)}
-                                    >
+                                    <span className="min-w-10 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
+                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, 1)}>
                                         <Plus className="w-3 h-3" />
                                     </Button>
                                 </div>
 
-                                {/* Desktop: Delete Button */}
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => removeItem(item.id)}
-                                    className="hidden sm:flex text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                                >
+                                <Button variant="ghost" size="icon" onClick={() => removeItem(item.id)} className="hidden sm:flex text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
                                     <Trash2 className="w-4 h-4" />
                                 </Button>
                             </div>
@@ -295,184 +300,214 @@ export default function CartPage() {
                     ))}
                 </div>
 
-                {/* Order Summary - Fixed width on desktop */}
-                <div className="w-full lg:w-80 flex-shrink-0">
-                    <div className="bg-white dark:bg-gray-800 p-5 sm:p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm lg:sticky lg:top-24">
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Order Summary</h3>
-
-                        {/* Totals */}
-                        <div className="space-y-3 mb-6 text-sm">
-                            <div className="flex justify-between items-center">
-                                <span className="text-gray-600 dark:text-gray-400">
-                                    Subtotal ({items.reduce((a, b) => a + b.unitQuantity, 0)} item units)
-                                </span>
-                                <span className="font-medium text-gray-900 dark:text-white">
-                                    {formatPrice(total)}
-                                </span>
-                            </div>
-                            <div className="flex justify-between items-center text-base sm:text-lg font-bold pt-3 border-t border-gray-200 dark:border-gray-700">
-                                <span className="text-gray-900 dark:text-white">Total</span>
-                                <span className="text-blue-600 dark:text-blue-400">{formatPrice(total)}</span>
+                {/* Checkout Panel */}
+                <div className="w-full lg:w-[380px] flex-shrink-0">
+                    <form onSubmit={handleSubmitOrder} className="bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm lg:sticky lg:top-24 space-y-5">
+                        <div>
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-3">Order Summary</h3>
+                            <div className="space-y-2 text-sm">
+                                <div className="flex justify-between">
+                                    <span className="text-gray-600 dark:text-gray-400">
+                                        Items ({items.reduce((a, b) => a + b.unitQuantity, 0)} units)
+                                    </span>
+                                    <span className="font-medium text-gray-900 dark:text-white">{formatPrice(total)}</span>
+                                </div>
+                                <div className="flex justify-between text-lg font-bold pt-2 border-t border-gray-200 dark:border-gray-700">
+                                    <span className="text-gray-900 dark:text-white">Total</span>
+                                    <span className="text-blue-600 dark:text-blue-400">{formatPrice(total)}</span>
+                                </div>
                             </div>
                         </div>
 
-                        {/* Authentication Section */}
-                        {!isAuthenticated ? (
-                            <div className="mb-5 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-100 dark:border-blue-800">
-                                <div className="flex items-center gap-3 mb-3">
-                                    <div className="w-10 h-10 bg-blue-100 dark:bg-blue-800 rounded-full flex items-center justify-center flex-shrink-0">
-                                        <User className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="font-medium text-gray-900 dark:text-white text-sm">Sign in to continue</p>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400">Track your orders easily</p>
-                                    </div>
-                                </div>
-                                <div className="flex gap-2">
-                                    <Button asChild className="flex-1" size="sm">
-                                        <Link href={`/shop/${shopName}/signin`}>
-                                            <LogIn className="w-4 h-4 mr-1" />
-                                            Sign In
-                                        </Link>
-                                    </Button>
-                                    <Button asChild variant="outline" className="flex-1 dark:border-gray-600" size="sm">
-                                        <Link href={`/shop/${shopName}/signup`}>Sign Up</Link>
-                                    </Button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="mb-5 p-4 bg-green-50 dark:bg-green-900/20 rounded-lg border border-green-100 dark:border-green-800">
-                                <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 bg-green-100 dark:bg-green-800 rounded-full flex items-center justify-center flex-shrink-0">
-                                        <User className="w-5 h-5 text-green-600 dark:text-green-400" />
+                        {/* Customer Info (Fast Guest Checkout OR Signed-In Profile) */}
+                        <div className="space-y-3 border-t border-gray-200 dark:border-gray-700 pt-4">
+                            {isAuthenticated && customerInfo ? (
+                                <div className="p-3 bg-emerald-50 dark:bg-emerald-900/20 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-3">
+                                    <div className="w-9 h-9 bg-emerald-100 dark:bg-emerald-800 rounded-full flex items-center justify-center flex-shrink-0">
+                                        <User className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="font-medium text-gray-900 dark:text-white text-sm truncate">{customerInfo?.name}</p>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{customerInfo?.email}</p>
+                                        <p className="font-semibold text-gray-900 dark:text-white text-sm truncate">{customerInfo.name}</p>
+                                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{customerInfo.email}</p>
                                     </div>
-                                    <Button variant="ghost" size="sm" onClick={handleLogout} className="text-gray-500 dark:text-gray-400 flex-shrink-0 px-2">
-                                        Logout
+                                    <Button type="button" variant="ghost" size="sm" onClick={handleLogout} className="text-xs px-2">
+                                        Switch
                                     </Button>
                                 </div>
-                            </div>
-                        )}
+                            ) : (
+                                <div className="space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Your Details</h4>
+                                        <Link href={`/shop/${shopName}/signin`} className="text-xs font-medium text-blue-600 hover:underline inline-flex items-center gap-1">
+                                            <LogIn className="w-3 h-3" />
+                                            Have an account? Sign in
+                                        </Link>
+                                    </div>
+                                    <Input
+                                        required
+                                        value={guestName}
+                                        onChange={(e) => setGuestName(e.target.value)}
+                                        placeholder="Full name *"
+                                        className="h-9 text-sm"
+                                    />
+                                    <Input
+                                        required
+                                        type="tel"
+                                        value={guestPhone}
+                                        onChange={(e) => setGuestPhone(e.target.value)}
+                                        placeholder="Phone / WhatsApp number *"
+                                        className="h-9 text-sm"
+                                    />
+                                    <Input
+                                        type="email"
+                                        value={guestEmail}
+                                        onChange={(e) => setGuestEmail(e.target.value)}
+                                        placeholder="Email (optional)"
+                                        className="h-9 text-sm"
+                                    />
+                                </div>
+                            )}
+
+                            <Input
+                                value={deliveryAddress}
+                                onChange={(e) => setDeliveryAddress(e.target.value)}
+                                placeholder="Delivery address or 'Store Pickup' (optional)"
+                                className="h-9 text-sm"
+                            />
+                        </div>
 
                         {/* Payment Options */}
-                        <div className="mb-5 p-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg border border-gray-200 dark:border-gray-600">
-                            <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Payment Options</h4>
+                        <div className="space-y-3 border-t border-gray-200 dark:border-gray-700 pt-4">
+                            <h4 className="text-sm font-semibold text-gray-900 dark:text-white">How would you like to pay?</h4>
 
-                            {/* Payment Type Toggle */}
-                            <div className="flex gap-2 mb-4">
+                            <div className="grid grid-cols-3 gap-2">
+                                {shopConfig?.supportsBankTransfer && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPaymentMethod('bank_transfer')}
+                                        className={`flex flex-col items-center gap-1 rounded-xl border py-2 px-1 text-xs font-semibold transition-colors ${
+                                            paymentMethod === 'bank_transfer'
+                                                ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                                                : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+                                        }`}
+                                    >
+                                        <Landmark className="w-4 h-4" />
+                                        Transfer
+                                    </button>
+                                )}
                                 <button
                                     type="button"
-                                    onClick={() => setPaymentType('full')}
-                                    className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${paymentType === 'full'
-                                        ? 'bg-blue-600 text-white'
-                                        : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500'
-                                        }`}
-                                >
-                                    Full Payment
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        if (!shopConfig?.supportsBankTransfer) return;
-                                        setPaymentType('installment');
-                                        setPaymentMethod('bank_transfer');
-                                    }}
-                                    disabled={!shopConfig?.supportsBankTransfer}
-                                    className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${paymentType === 'installment'
-                                        ? 'bg-blue-600 text-white'
-                                        : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500'
-                                        }`}
-                                >
-                                    Installment
-                                </button>
-                            </div>
-                            {shopConfig && !shopConfig.supportsBankTransfer && (
-                                <p className="mb-4 text-xs text-amber-700 dark:text-amber-300">
-                                    Installment and bank transfer become available after the shop adds transfer details.
-                                </p>
-                            )}
-
-                            {/* Payment Method */}
-                            <div className="space-y-2 mb-4">
-                                <Label className="text-gray-700 dark:text-gray-300">Payment Method</Label>
-                                <select
-                                    value={paymentMethod}
-                                    onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'bank_transfer' | 'card')}
                                     disabled={paymentType === 'installment'}
-                                    className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                    onClick={() => setPaymentMethod('cash')}
+                                    className={`flex flex-col items-center gap-1 rounded-xl border py-2 px-1 text-xs font-semibold transition-colors ${
+                                        paymentMethod === 'cash'
+                                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                                            : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+                                    } disabled:opacity-40`}
                                 >
-                                    {shopConfig?.supportsBankTransfer && <option value="bank_transfer">Bank Transfer</option>}
-                                    <option value="cash">Cash</option>
-                                    <option value="card">Card</option>
-                                </select>
+                                    <Banknote className="w-4 h-4" />
+                                    Cash
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={paymentType === 'installment'}
+                                    onClick={() => setPaymentMethod('card')}
+                                    className={`flex flex-col items-center gap-1 rounded-xl border py-2 px-1 text-xs font-semibold transition-colors ${
+                                        paymentMethod === 'card'
+                                            ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                                            : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
+                                    } disabled:opacity-40`}
+                                >
+                                    <CreditCard className="w-4 h-4" />
+                                    Card / POS
+                                </button>
                             </div>
 
-                            {/* Bank Transfer Notice */}
-                            {paymentMethod === 'bank_transfer' && (
-                                <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg text-xs text-blue-800 dark:text-blue-300">
-                                    After placing the order, you'll see the shop's configured bank details and can upload proof of payment for verification.
+                            {shopConfig?.supportsBankTransfer && (
+                                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 p-1 text-xs font-medium">
+                                    <button
+                                        type="button"
+                                        onClick={() => setPaymentType('full')}
+                                        className={`py-1.5 rounded-md ${paymentType === 'full' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs' : 'text-gray-500 dark:text-gray-300'}`}
+                                    >
+                                        Pay Full Amount
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setPaymentType('installment');
+                                            setPaymentMethod('bank_transfer');
+                                        }}
+                                        className={`py-1.5 rounded-md ${paymentType === 'installment' ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-xs' : 'text-gray-500 dark:text-gray-300'}`}
+                                    >
+                                        Part / Installment
+                                    </button>
                                 </div>
-
                             )}
-                            {paymentMethod !== 'bank_transfer' && (
-                                <div className="p-3 bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-xs text-gray-700 dark:text-gray-300">
-                                    You will pay by {paymentMethod === 'card' ? 'card' : 'cash'} when the shop confirms pickup or collection.
+
+                            {/* Inline Shop Bank Transfer Details */}
+                            {paymentMethod === 'bank_transfer' && shopConfig?.supportsBankTransfer && (
+                                <div className="rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 p-3 space-y-1.5 text-xs">
+                                    <p className="font-semibold text-blue-900 dark:text-blue-200">Shop Bank Account</p>
+                                    <p className="text-gray-700 dark:text-gray-300">
+                                        {shopConfig.transferBankName} · {shopConfig.transferAccountName}
+                                    </p>
+                                    <div className="flex items-center justify-between gap-2 pt-1">
+                                        <span className="font-mono text-sm font-bold text-gray-900 dark:text-white">
+                                            {shopConfig.transferAccountNumber}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={copyAccountNumber}
+                                            className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-700 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300"
+                                        >
+                                            {copiedAcct ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                            {copiedAcct ? 'Copied' : 'Copy'}
+                                        </button>
+                                    </div>
+                                    <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 pt-1">
+                                        After clicking Place Order, you can upload your transfer receipt immediately.
+                                    </p>
                                 </div>
                             )}
 
-                            {/* Initial Payment for Installment */}
                             {paymentType === 'installment' && (
-                                <div className="mt-4 space-y-2">
-                                    <Label className="text-gray-700 dark:text-gray-300">Initial Payment Amount</Label>
-                                    <input
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs text-gray-700 dark:text-gray-300">Initial Deposit Amount (₦)</Label>
+                                    <Input
                                         type="number"
                                         value={initialPayment}
                                         onChange={(e) => setInitialPayment(e.target.value ? Number(e.target.value) : '')}
-                                        placeholder="Enter initial payment"
+                                        placeholder="Enter amount transferring now"
                                         max={total}
-                                        className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                        className="h-9 text-sm"
                                     />
                                     {initialPayment && (
-                                        <p className="text-xs text-orange-600 dark:text-orange-400">
-                                            Outstanding balance: {formatPrice(total - Number(initialPayment))}
+                                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                                            Remaining balance: {formatPrice(Math.max(0, total - Number(initialPayment)))}
                                         </p>
                                     )}
                                 </div>
                             )}
+
+                            <textarea
+                                id="note"
+                                value={note}
+                                onChange={e => setNote(e.target.value)}
+                                className="flex min-h-[60px] w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-xs sm:text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                                placeholder="Special delivery or order instructions (optional)..."
+                            />
                         </div>
 
-                        {/* Order Note */}
-                        <form onSubmit={handleSubmitOrder} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="note" className="text-gray-700 dark:text-gray-300">Order Note (Optional)</Label>
-                                <textarea
-                                    id="note"
-                                    value={note}
-                                    onChange={e => setNote(e.target.value)}
-                                    className="flex min-h-[70px] w-full rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                                    placeholder="Any special instructions..."
-                                />
-                            </div>
-
-                            <Button
-                                type="submit"
-                                className="w-full"
-                                size="lg"
-                                disabled={isSubmitting || !isAuthenticated}
-                            >
-                                {isSubmitting ? 'Placing Order...' : 'Place Order'}
-                            </Button>
-
-                            {!isAuthenticated && (
-                                <p className="text-xs text-center text-gray-500 dark:text-gray-400">
-                                    Please sign in to place your order
-                                </p>
-                            )}
-                        </form>
-                    </div>
+                        <Button
+                            type="submit"
+                            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                            size="lg"
+                            disabled={isSubmitting}
+                        >
+                            {isSubmitting ? 'Placing Order...' : `Place Order · ${formatPrice(total)}`}
+                        </Button>
+                    </form>
                 </div>
             </div>
         </div>

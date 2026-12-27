@@ -18,8 +18,14 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}));
     const date = typeof body.date === 'string' ? body.date : undefined;
+    const openingFloat = body.openingFloat === undefined || body.openingFloat === '' ? undefined : Number(body.openingFloat);
+    if (openingFloat !== undefined && (!Number.isFinite(openingFloat) || openingFloat < 0)) {
+      return NextResponse.json({ error: 'Opening float must be a positive number' }, { status: 400 });
+    }
     const countedCash = body.countedCash === undefined || body.countedCash === '' ? undefined : Number(body.countedCash);
-    if (countedCash !== undefined && (!Number.isFinite(countedCash) || countedCash < 0)) return NextResponse.json({ error: 'Counted cash must be a positive number' }, { status: 400 });
+    if (countedCash !== undefined && (!Number.isFinite(countedCash) || countedCash < 0)) {
+      return NextResponse.json({ error: 'Counted cash must be a positive number' }, { status: 400 });
+    }
     const stockCounts = Array.isArray(body.stockCounts)
       ? body.stockCounts.slice(0, 50).flatMap((item: unknown) => {
         if (!item || typeof item !== 'object') return [];
@@ -31,7 +37,7 @@ export async function POST(request: NextRequest) {
       })
       : [];
 
-    const reconciliation = await buildDailyReconciliation(shopId, { date, countedCash, stockCounts });
+    const reconciliation = await buildDailyReconciliation(shopId, { date, openingFloat, countedCash, stockCounts });
     return NextResponse.json(reconciliation);
   } catch (error) {
     console.error('Daily reconciliation error:', error);

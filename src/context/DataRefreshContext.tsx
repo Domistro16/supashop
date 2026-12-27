@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useCallback, useState } from "react";
-import { getProducts, getSales, getShop, getRecentItems } from "@/supabaseClient";
+import { getProducts, getSales, getShop, getRecentItems } from "@/lib/shopClient";
 import { Product } from "@/page-components/Products/Columns";
 import { Transaction } from "@/page-components/Transaction/Columns";
 

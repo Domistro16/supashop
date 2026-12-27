@@ -1,13 +1,10 @@
 /**
- * Legacy Supabase Client Compatibility Layer
+ * Shop Data Client Helpers
  *
- * This file provides backward compatibility for components still using
- * the old Supabase client. It wraps the new API client.
- *
- * DEPRECATED: New components should import from '@/lib/api' instead.
+ * Convenience wrappers around '@/lib/api' for shop products, sales, staff, and dashboard stats.
  */
 
-import api from './lib/api';
+import api from './api';
 
 // Legacy types (kept for compatibility)
 type Product = {
@@ -384,8 +381,8 @@ export const record_sale = async (
 
     const { redemptionDiscount: _drop, ...sendOptions } = paymentOptions || {};
 
-    const { enqueueSale, generateClientTempId } = await import('./lib/offline/saleQueue');
-    const { notifyQueueChanged } = await import('./lib/offline/syncEngine');
+    const { enqueueSale, generateClientTempId } = await import('./offline/saleQueue');
+    const { notifyQueueChanged } = await import('./offline/syncEngine');
 
     const clientTempId = generateClientTempId();
     const shopId = api.shops.getCurrentShopId();

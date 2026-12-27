@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useUser } from '@/context/UserContext'
 import api from '@/lib/api'
-import { addProduct } from '@/supabaseClient'
+import { addProduct } from '@/lib/shopClient'
 
 const STEPS = [
   { id: 1, label: 'Brand', icon: Palette },

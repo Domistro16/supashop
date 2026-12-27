@@ -45,27 +45,33 @@ export default function ClientLayout({
 
   useEffect(() => {
     // Detect if we're on a storefront subdomain
-    const hostname = window.location.hostname
+    const hostname = window.location.hostname.toLowerCase()
     const parts = hostname.split('.')
-    const isVercelUrl = hostname.endsWith('vercel.app')
+    const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || '').toLowerCase().trim()
+    const isPlatformDomain =
+      hostname.endsWith('.pages.dev') ||
+      hostname.endsWith('.workers.dev') ||
+      hostname.endsWith('.vercel.app') ||
+      hostname.endsWith('.onrender.com') ||
+      hostname.endsWith('.trycloudflare.com')
 
-    // Determine if we have a subdomain based on URL type:
-    // - Vercel: "supashop.vercel.app" (3 parts) = no subdomain, "hulop.supashop.vercel.app" (4+ parts) = subdomain
-    // - Localhost: "localhost" (1 part) = no subdomain, "hulop.localhost" (2+ parts) = subdomain  
-    // - Production: "supashop.com" (2 parts) = no subdomain, "hulop.supashop.com" (3+ parts) = subdomain
-    let hasSubdomain = false
-    if (isVercelUrl) {
-      hasSubdomain = parts.length > 3
-    } else if (hostname.includes('localhost')) {
-      hasSubdomain = parts.length > 1
+    let subdomain: string | null = null
+    if (rootDomain && hostname.endsWith(`.${rootDomain}`)) {
+      const candidate = hostname.slice(0, -(rootDomain.length + 1))
+      subdomain = candidate && !candidate.includes('.') ? candidate : null
+    } else if (rootDomain && hostname === rootDomain) {
+      subdomain = null
+    } else if (isPlatformDomain) {
+      subdomain = parts.length > 3 ? parts[0] : null
+    } else if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+      subdomain = parts.length > 1 ? parts[0] : null
     } else {
-      hasSubdomain = parts.length > 2
+      subdomain = parts.length > 2 ? parts[0] : null
     }
-    const subdomain = hasSubdomain ? parts[0] : null
-    const isShopSubdomain = hasSubdomain && subdomain !== 'www' && subdomain !== 'app'
+    const isShopSubdomain = Boolean(subdomain && subdomain !== 'www' && subdomain !== 'app')
 
     // Only treat as storefront if on subdomain AND not on an excluded path (auth, dashboard, etc.)
-    const excludedPaths = ['/auth/', '/dashboard', '/products', '/sales', '/customers', '/staff', '/suppliers', '/reports', '/roles', '/profile', '/calendar', '/onboarding']
+    const excludedPaths = ['/auth/', '/dashboard', '/pos', '/reconciliation', '/bank-reconciliation', '/products', '/sales', '/customers', '/staff', '/suppliers', '/purchase-orders', '/reports', '/roles', '/profile', '/calendar', '/onboarding']
     const isExcludedPath = excludedPaths.some(path => pathname.startsWith(path))
     const isActualStorefront = (isShopSubdomain || pathname.startsWith('/shop/')) && !isExcludedPath
     setIsStorefront(isActualStorefront)

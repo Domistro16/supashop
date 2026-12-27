@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Product } from '@/page-components/Products/Columns';
 import api, { Customer, InstallmentInput, LoyaltySettings } from '@/lib/api';
 import CustomerSearchSelect from '@/components/customers/CustomerSearchSelect';
-import { record_sale } from '@/supabaseClient';
+import { record_sale } from '@/lib/shopClient';
 import { toast } from 'react-hot-toast';
 import { useDataRefresh } from '@/context/DataRefreshContext';
 

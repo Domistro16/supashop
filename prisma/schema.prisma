@@ -18,9 +18,11 @@ model User {
   notifications Notification[]
   refreshTokens RefreshToken[]
   sales         Sale[]
-  expensesPaid  Expense[]      @relation("ExpensePaidBy")
-  ownedShops    Shop[]         @relation("ShopOwner")
-  staffShops    StaffShop[]
+  expensesPaid              Expense[]                   @relation("ExpensePaidBy")
+  ownedShops                Shop[]                      @relation("ShopOwner")
+  staffShops                StaffShop[]
+  dailyReconciliations      DailyReconciliationRecord[] @relation("DailyReconciliationClosedBy")
+  bankStatementUploads      BankStatementUpload[]       @relation("BankStatementUploadedBy")
 
   @@map("users")
 }
@@ -82,6 +84,9 @@ model Shop {
   stockMovements      StockMovement[]
   saleReturns         SaleReturn[]
   stockAdjustments    StockAdjustment[]
+  dailyReconciliations DailyReconciliationRecord[]
+  bankStatementUploads BankStatementUpload[]
+  bankStatementLines   BankStatementLine[]
 
   @@index([parentShopId])
   @@map("shops")
@@ -258,6 +263,8 @@ model Sale {
   dispatchedAt       DateTime?        @map("dispatched_at")
   deliveredAt        DateTime?        @map("delivered_at")
   proofOfDelivery    String?          @map("proof_of_delivery")
+  bankReference      String?          @map("bank_reference")
+  reconciledAt       DateTime?        @map("reconciled_at")
   installments       Installment[]
   offlineSync        OfflineSaleSync?
   saleItems          SaleItem[]
@@ -271,16 +278,18 @@ model Sale {
 }
 
 model Installment {
-  id             String   @id @default(uuid())
-  saleId         String   @map("sale_id")
-  amount         Decimal  @db.Decimal(10, 2)
-  paymentMethod  String   @map("payment_method")
-  bankName       String?  @map("bank_name")
-  accountNumber  String?  @map("account_number")
-  proofOfPayment String?  @map("proof_of_payment")
+  id             String    @id @default(uuid())
+  saleId         String    @map("sale_id")
+  amount         Decimal   @db.Decimal(10, 2)
+  paymentMethod  String    @map("payment_method")
+  bankName       String?   @map("bank_name")
+  accountNumber  String?   @map("account_number")
+  proofOfPayment String?   @map("proof_of_payment")
   notes          String?
-  createdAt      DateTime @default(now()) @map("created_at")
-  sale           Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  bankReference  String?   @map("bank_reference")
+  reconciledAt   DateTime? @map("reconciled_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  sale           Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@map("installments")
 }
@@ -320,17 +329,20 @@ model ActivityLog {
 }
 
 model Expense {
-  id            String   @id @default(uuid())
-  shopId        String   @map("shop_id")
+  id            String    @id @default(uuid())
+  shopId        String    @map("shop_id")
   category      String
-  amount        Decimal  @db.Decimal(10, 2)
+  amount        Decimal   @db.Decimal(10, 2)
+  paymentMethod String    @default("cash") @map("payment_method")
+  reference     String?
+  reconciledAt  DateTime? @map("reconciled_at")
   note          String?
-  attachmentUrl String?  @map("attachment_url")
-  paidBy        String?  @map("paid_by")
-  expenseDate   DateTime @default(now()) @map("expense_date")
-  createdAt     DateTime @default(now()) @map("created_at")
-  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  paidByUser    User?    @relation("ExpensePaidBy", fields: [paidBy], references: [id], onDelete: SetNull)
+  attachmentUrl String?   @map("attachment_url")
+  paidBy        String?   @map("paid_by")
+  expenseDate   DateTime  @default(now()) @map("expense_date")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  paidByUser    User?     @relation("ExpensePaidBy", fields: [paidBy], references: [id], onDelete: SetNull)
 
   @@index([shopId, expenseDate])
   @@map("expenses")
@@ -601,4 +613,81 @@ model StockAdjustment {
 
   @@index([shopId, status])
   @@map("stock_adjustments")
+}
+
+model DailyReconciliationRecord {
+  id                 String    @id @default(uuid())
+  shopId             String    @map("shop_id")
+  reconciliationDate String    @map("reconciliation_date")
+  openingFloat       Decimal   @default(0) @map("opening_float") @db.Decimal(12, 2)
+  salesTotal         Decimal   @default(0) @map("sales_total") @db.Decimal(12, 2)
+  cashReceived       Decimal   @default(0) @map("cash_received") @db.Decimal(12, 2)
+  bankReceived       Decimal   @default(0) @map("bank_received") @db.Decimal(12, 2)
+  cardReceived       Decimal   @default(0) @map("card_received") @db.Decimal(12, 2)
+  cashExpenses       Decimal   @default(0) @map("cash_expenses") @db.Decimal(12, 2)
+  bankExpenses       Decimal   @default(0) @map("bank_expenses") @db.Decimal(12, 2)
+  expectedCash       Decimal   @default(0) @map("expected_cash") @db.Decimal(12, 2)
+  countedCash        Decimal?  @map("counted_cash") @db.Decimal(12, 2)
+  cashVariance       Decimal?  @map("cash_variance") @db.Decimal(12, 2)
+  notes              String?
+  status             String    @default("draft")
+  closedById         String?   @map("closed_by_id")
+  closedAt           DateTime? @map("closed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  shop               Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  closedBy           User?     @relation("DailyReconciliationClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@unique([shopId, reconciliationDate])
+  @@index([shopId, reconciliationDate])
+  @@map("daily_reconciliations")
+}
+
+model BankStatementUpload {
+  id             String              @id @default(uuid())
+  shopId         String              @map("shop_id")
+  bankName       String?             @map("bank_name")
+  accountNumber  String?             @map("account_number")
+  fileName       String              @map("file_name")
+  periodStart    DateTime?           @map("period_start")
+  periodEnd      DateTime?           @map("period_end")
+  totalCredits   Decimal             @default(0) @map("total_credits") @db.Decimal(12, 2)
+  totalDebits    Decimal             @default(0) @map("total_debits") @db.Decimal(12, 2)
+  matchedCount   Int                 @default(0) @map("matched_count")
+  unmatchedCount Int                 @default(0) @map("unmatched_count")
+  status         String              @default("in_progress")
+  uploadedById   String?             @map("uploaded_by_id")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  shop           Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  uploadedBy     User?               @relation("BankStatementUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  lines          BankStatementLine[]
+
+  @@index([shopId, createdAt])
+  @@map("bank_statement_uploads")
+}
+
+model BankStatementLine {
+  id                String              @id @default(uuid())
+  uploadId          String              @map("upload_id")
+  shopId            String              @map("shop_id")
+  transactionDate   DateTime            @map("transaction_date")
+  description       String
+  reference         String?
+  direction         String
+  amount            Decimal             @db.Decimal(12, 2)
+  balance           Decimal?            @db.Decimal(12, 2)
+  matchStatus       String              @default("unmatched") @map("match_status")
+  matchedEntityType String?             @map("matched_entity_type")
+  matchedEntityId   String?             @map("matched_entity_id")
+  matchConfidence   Int?                @map("match_confidence")
+  matchNote         String?             @map("match_note")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+  upload            BankStatementUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  shop              Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([uploadId, matchStatus])
+  @@index([shopId, transactionDate])
+  @@map("bank_statement_lines")
 }

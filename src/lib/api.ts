@@ -1266,6 +1266,9 @@ export interface Expense {
   shopId: string;
   category: string;
   amount: string | number;
+  paymentMethod?: 'cash' | 'bank_transfer' | 'card';
+  reference?: string | null;
+  reconciledAt?: string | null;
   note?: string | null;
   attachmentUrl?: string | null;
   paidBy?: string | null;
@@ -1279,12 +1282,14 @@ export const expenses = {
     from?: string;
     to?: string;
     category?: string;
+    paymentMethod?: string;
     limit?: number;
-  }): Promise<{ expenses: Expense[]; total: number }> => {
+  }): Promise<{ expenses: Expense[]; total: number; cashTotal?: number; bankTotal?: number; cardTotal?: number }> => {
     const query = new URLSearchParams();
     if (params?.from) query.set('from', params.from);
     if (params?.to) query.set('to', params.to);
     if (params?.category) query.set('category', params.category);
+    if (params?.paymentMethod) query.set('paymentMethod', params.paymentMethod);
     if (params?.limit) query.set('limit', String(params.limit));
     const qs = query.toString();
     return apiCall(`/expenses${qs ? `?${qs}` : ''}`, {}, true);
@@ -1292,6 +1297,8 @@ export const expenses = {
   create: async (data: {
     category: string;
     amount: number;
+    paymentMethod?: 'cash' | 'bank_transfer' | 'card';
+    reference?: string;
     note?: string;
     attachmentUrl?: string;
     paidBy?: string;

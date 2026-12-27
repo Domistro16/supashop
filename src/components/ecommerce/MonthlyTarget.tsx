@@ -16,12 +16,17 @@ export default function MonthlyTarget({
   revenue,
   target,
   today,
+  onTargetUpdated,
 }: {
   revenue: number;
   target: number;
   today: number;
+  onTargetUpdated?: (nextTarget: number) => void;
 }) {
-  const series = [target !== 0 ? Math.min((revenue * 100) / target, 100) : 0];
+  const safeTarget = Number(target) || 0;
+  const pct = safeTarget > 0 ? Math.min((revenue * 100) / safeTarget, 100) : 0;
+  const remaining = Math.max(0, safeTarget - revenue);
+  const series = [pct];
   const options: ApexOptions = {
     colors: ["#465FFF"],
     chart: {
@@ -70,7 +75,7 @@ export default function MonthlyTarget({
     labels: ["Progress"],
   };
   const [isOpen, setIsOpen] = useState(false);
-  const [targetValue, setTargetValue] = useState<string>(target > 0 ? target.toString() : "");
+  const [targetValue, setTargetValue] = useState<string>(safeTarget > 0 ? safeTarget.toString() : "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { currentShop } = useUser();
   const isOwner = currentShop?.role === "owner";
@@ -105,8 +110,11 @@ export default function MonthlyTarget({
       await api.shops.update({ target: numericTarget });
       toast.success("Monthly target updated successfully!");
       closeModal();
-      // Reload the page to reflect the new target
-      window.location.reload();
+      if (onTargetUpdated) {
+        onTargetUpdated(numericTarget);
+      } else {
+        window.location.reload();
+      }
     } catch (error) {
       console.error("Failed to update target:", error);
       toast.error("Failed to update monthly target. Please try again.");
@@ -114,8 +122,9 @@ export default function MonthlyTarget({
       setIsSubmitting(false);
     }
   };
+  const monthLabel = new Intl.DateTimeFormat("en-NG", { month: "long", year: "numeric" }).format(new Date());
   return (
-    <div className="rounded-xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-white/[0.03]">
+    <div className="rounded-xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-white/[0.03] h-full flex flex-col justify-between">
       <div className="px-3 pt-3 bg-white shadow-default rounded-xl pb-2 dark:bg-gray-900 sm:px-4 sm:pt-4">
         <div className="flex justify-between items-start">
           <div>
@@ -123,10 +132,10 @@ export default function MonthlyTarget({
               Monthly Target
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Target you've set for each month
+              {monthLabel} progress
             </p>
           </div>
-          <div className="relative inline-block" hidden={target == 0}>
+          <div className="relative inline-block" hidden={safeTarget === 0}>
             <button className="dropdown-toggle" onClick={toggleDropdown}>
               <MoreDotIcon className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 size-5" />
             </button>
@@ -158,8 +167,10 @@ export default function MonthlyTarget({
           </div>
         </div>
         <p className="mx-auto w-full text-center text-xs sm:text-sm font-medium text-gray-500 mb-2">
-          {target !== 0 ? (
-            `You earn ${formatCurrency(today)} today`
+          {safeTarget !== 0 ? (
+            remaining === 0
+              ? `Target reached! Earned ${formatCurrency(today)} today.`
+              : `${formatCurrency(remaining)} remaining to hit this month's target`
           ) : (
             <Button
               className="primary bg-blue-700 text-white text-sm hover:bg-blue-800"

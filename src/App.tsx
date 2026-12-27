@@ -48,7 +48,7 @@ import {
   getRecentItems,
   getSales,
   getShop,
-} from "./supabaseClient";
+} from "./lib/shopClient";
 import { Product } from "./pages/Products/Columns";
 import { Transaction } from "./pages/Transaction/Columns";
 

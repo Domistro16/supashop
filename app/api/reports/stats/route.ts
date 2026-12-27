@@ -2,6 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@server/prisma';
 import { verifyAuth, getShopId } from '@server/middleware/auth';
 
+type PaymentChannel = 'cash' | 'bank_transfer' | 'card';
+
+function normalizeChannel(method?: string | null): PaymentChannel {
+    if (method === 'bank_transfer' || method === 'transfer') return 'bank_transfer';
+    if (method === 'card' || method === 'pos') return 'card';
+    return 'cash';
+}
+
+function pctChange(current: number, previous: number): number {
+    if (previous === 0) {
+        return current > 0 ? 100 : 0;
+    }
+    return ((current - previous) / Math.abs(previous)) * 100;
+}
+
 export async function GET(request: NextRequest) {
     try {
         const authResult = await verifyAuth(request);
@@ -14,9 +29,6 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: 'Shop context required' }, { status: 400 });
         }
 
-        // Define time ranges (User's local time handling would ideally be improved, but assuming server time for now)
-        // To be precise with "Today" in a real app, we'd accept a 'timezone' query param.
-        // For now, we use UTC days or simple server dates.
         const now = new Date();
         const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const endOfToday = new Date(startOfToday);
@@ -25,103 +37,166 @@ export async function GET(request: NextRequest) {
         const startOfYesterday = new Date(startOfToday);
         startOfYesterday.setDate(startOfYesterday.getDate() - 1);
 
-        // 1. Fetch Installments (Revenue)
-        // We need installments created today/yesterday for ANY sale belonging to this shop.
-        const getInstallmentStats = async (start: Date, end: Date) => {
-            const installments = await prisma.installment.findMany({
-                where: {
-                    sale: {
-                        shopId: shopId,
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+        // Compute cash-basis inflows & gross profit for a date range,
+        // combining installment rows AND legacy full sales without installment rows.
+        const getPeriodCashStats = async (start: Date, end: Date) => {
+            const [installments, legacySales, expenses] = await Promise.all([
+                prisma.installment.findMany({
+                    where: {
+                        sale: { shopId },
+                        createdAt: { gte: start, lt: end },
                     },
-                    createdAt: {
-                        gte: start,
-                        lt: end,
-                    },
-                },
-                include: {
-                    sale: {
-                        include: {
-                            saleItems: true, // Needed for profit calc
+                    include: {
+                        sale: {
+                            include: { saleItems: true },
                         },
                     },
-                },
-            });
+                }),
+                prisma.sale.findMany({
+                    where: {
+                        shopId,
+                        createdAt: { gte: start, lt: end },
+                        installments: { none: {} },
+                        amountPaid: { gt: 0 },
+                    },
+                    include: { saleItems: true },
+                }),
+                prisma.expense.findMany({
+                    where: {
+                        shopId,
+                        expenseDate: { gte: start, lt: end },
+                    },
+                    select: { amount: true, paymentMethod: true },
+                }),
+            ]);
 
             let revenue = 0;
-            let profit = 0;
+            let grossProfit = 0;
+            const byChannel: Record<PaymentChannel, number> = {
+                cash: 0,
+                bank_transfer: 0,
+                card: 0,
+            };
+
+            const calcSaleMargin = (sale: { totalAmount: any; saleItems?: Array<{ quantity: number; costPrice: any }> }) => {
+                const saleTotal = Number(sale.totalAmount);
+                if (saleTotal <= 0) return 0;
+                const totalCost = (sale.saleItems || []).reduce((acc, item) => {
+                    const cost = Number(item.costPrice) > 0 ? Number(item.costPrice) : 0;
+                    return acc + item.quantity * cost;
+                }, 0);
+                return (saleTotal - totalCost) / saleTotal;
+            };
 
             for (const inst of installments) {
                 const amount = Number(inst.amount);
                 revenue += amount;
+                byChannel[normalizeChannel(inst.paymentMethod)] += amount;
+                grossProfit += amount * calcSaleMargin(inst.sale);
+            }
 
-                // Calculate Profit for this installment portion
-                // Margin = (TotalSale - TotalCost) / TotalSale
-                const sale = inst.sale;
-                const saleTotal = Number(sale.totalAmount);
+            for (const sale of legacySales) {
+                const amount = Number(sale.amountPaid);
+                revenue += amount;
+                byChannel[normalizeChannel(sale.paymentMethod)] += amount;
+                grossProfit += amount * calcSaleMargin(sale);
+            }
 
-                let totalCost = 0;
-                if (sale.saleItems) {
-                    totalCost = sale.saleItems.reduce((acc, item) => {
-                        const cost = Number(item.costPrice) > 0 ? Number(item.costPrice) : 0; // fallback handled in other places too
-                        return acc + (item.quantity * cost);
-                    }, 0);
-                }
-
-                if (saleTotal > 0) {
-                    const saleProfit = saleTotal - totalCost;
-                    const margin = saleProfit / saleTotal;
-                    // Realized profit for this installment
-                    profit += (amount * margin);
+            let expensesTotal = 0;
+            let cashExpenses = 0;
+            let bankExpenses = 0;
+            for (const exp of expenses) {
+                const amt = Number(exp.amount);
+                expensesTotal += amt;
+                if (normalizeChannel(exp.paymentMethod) === 'cash') {
+                    cashExpenses += amt;
+                } else {
+                    bankExpenses += amt;
                 }
             }
 
-            return { revenue, profit };
+            return {
+                revenue,
+                grossProfit,
+                expensesTotal,
+                cashExpenses,
+                bankExpenses,
+                netProfit: grossProfit - expensesTotal,
+                byChannel,
+            };
         };
 
-        const todayStats = await getInstallmentStats(startOfToday, endOfToday);
-        const yesterdayStats = await getInstallmentStats(startOfYesterday, startOfToday);
-
-        // 2. Fetch Sales Count (Volume)
-        // Users typically want "How many orders did I get today?", not "How many payments".
-        // So we query the Sale table for this metric.
-        const getSalesCount = async (start: Date, end: Date) => {
-            return await prisma.sale.count({
+        const [
+            todayStats,
+            yesterdayStats,
+            monthStats,
+            todayCount,
+            yesterdayCount,
+            debtorAgg,
+            pendingProofSales,
+            pendingOnlineOrders,
+        ] = await Promise.all([
+            getPeriodCashStats(startOfToday, endOfToday),
+            getPeriodCashStats(startOfYesterday, startOfToday),
+            getPeriodCashStats(startOfMonth, startOfNextMonth),
+            prisma.sale.count({
+                where: { shopId, createdAt: { gte: startOfToday, lt: endOfToday } },
+            }),
+            prisma.sale.count({
+                where: { shopId, createdAt: { gte: startOfYesterday, lt: startOfToday } },
+            }),
+            prisma.sale.aggregate({
+                where: { shopId, outstandingBalance: { gt: 0 } },
+                _sum: { outstandingBalance: true },
+                _count: { id: true },
+            }),
+            prisma.sale.count({
                 where: {
                     shopId,
-                    createdAt: {
-                        gte: start,
-                        lt: end,
-                    }
-                }
-            });
-        };
+                    paymentStatus: 'pending',
+                    OR: [
+                        { proofOfPayment: { not: null } },
+                        { installments: { some: { proofOfPayment: { not: null } } } },
+                    ],
+                },
+            }),
+            prisma.sale.count({
+                where: {
+                    shopId,
+                    isOnlineOrder: true,
+                    orderStatus: { in: ['pending', 'awaiting_payment', 'paid_unverified'] },
+                },
+            }),
+        ]);
 
-        const todayCount = await getSalesCount(startOfToday, endOfToday);
-        const yesterdayCount = await getSalesCount(startOfYesterday, startOfToday);
-
-
-        // 3. Calculate Changes
-        const revenueChange = yesterdayStats.revenue === 0
-            ? 100
-            : ((todayStats.revenue - yesterdayStats.revenue) / yesterdayStats.revenue) * 100;
-
-        const profitChange = yesterdayStats.profit === 0
-            ? 100
-            : ((todayStats.profit - yesterdayStats.profit) / yesterdayStats.profit) * 100;
-
-        const salesChange = yesterdayCount === 0
-            ? 100
-            : ((todayCount - yesterdayCount) / yesterdayCount) * 100;
+        const revenueChange = pctChange(todayStats.revenue, yesterdayStats.revenue);
+        const profitChange = pctChange(todayStats.netProfit, yesterdayStats.netProfit);
+        const salesChange = pctChange(todayCount, yesterdayCount);
 
         return NextResponse.json({
             revenue: todayStats.revenue,
-            profit: todayStats.profit,
+            profit: todayStats.netProfit,
+            grossProfit: todayStats.grossProfit,
+            expenses: todayStats.expensesTotal,
+            cashExpenses: todayStats.cashExpenses,
+            bankExpenses: todayStats.bankExpenses,
             salesCount: todayCount,
             revenueChange,
             profitChange,
-            salesChange
+            salesChange,
+            channels: todayStats.byChannel,
+            expectedTillCash: todayStats.byChannel.cash - todayStats.cashExpenses,
+            monthRevenue: monthStats.revenue,
+            monthExpenses: monthStats.expensesTotal,
+            monthNetProfit: monthStats.netProfit,
+            outstandingDebtors: Number(debtorAgg._sum.outstandingBalance || 0),
+            debtorsCount: debtorAgg._count.id || 0,
+            pendingProofsCount: pendingProofSales,
+            pendingOnlineOrdersCount: pendingOnlineOrders,
         });
-
     } catch (error) {
         console.error('Get stats error:', error);
         return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 });

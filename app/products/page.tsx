@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import ProductsPage from '@/page-components/Products/product'
-import { getProducts } from '@/supabaseClient'
+import { getProducts } from '@/lib/shopClient'
 import { Product } from '@/page-components/Products/Columns'
 import Spinner from '@/components/ui/Spinner'
 import { DataRefreshProvider } from '@/context/DataRefreshContext'

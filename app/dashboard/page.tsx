@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Home from '@/page-components/Dashboard/Home'
-import { getSales, getShop, getRecentItems, getDashboardStats } from '@/supabaseClient'
+import { getSales, getShop, getRecentItems, getDashboardStats } from '@/lib/shopClient'
 import { Transaction } from '@/page-components/Transaction/Columns'
 import Spinner from '@/components/ui/Spinner'
 import { DataRefreshProvider } from '@/context/DataRefreshContext'
@@ -13,6 +13,11 @@ export default function DashboardPage() {
   const [recent, setRecent] = useState<any[]>([])
   const [stats, setStats] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+
+  const refreshStats = useCallback(async () => {
+    const statsData = await getDashboardStats()
+    setStats(statsData)
+  }, [])
 
   useEffect(() => {
     async function fetchData() {
@@ -47,7 +52,14 @@ export default function DashboardPage() {
       setShop={setShop}
       setRecent={setRecent}
     >
-      <Home sales={sales} shop={shop} items={recent} stats={stats} />
+      <Home
+        sales={sales}
+        shop={shop}
+        items={recent}
+        stats={stats}
+        onRefreshStats={refreshStats}
+        onTargetUpdated={(nextTarget) => setShop((prev: any) => ({ ...prev, target: nextTarget }))}
+      />
     </DataRefreshProvider>
   )
 }

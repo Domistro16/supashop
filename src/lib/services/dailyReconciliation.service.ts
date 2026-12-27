@@ -7,20 +7,51 @@ type Severity = 'success' | 'info' | 'warning' | 'danger';
 
 export type ReconciliationFlag = { severity: Severity; title: string; detail: string };
 export type InventoryCheck = { productId: string; name: string; systemStock: number; todaySold: number; actualStock?: number; variance?: number };
+export type CashbookEntry = {
+  id: string;
+  time: string;
+  type: 'sale' | 'debt_collection' | 'expense';
+  direction: 'in' | 'out';
+  paymentMethod: PaymentMethod;
+  amount: number;
+  label: string;
+  counterparty: string;
+  reference?: string | null;
+  orderId?: string;
+  hasProof?: boolean;
+};
+
 export type DailyReconciliation = {
   date: string;
+  savedClose?: {
+    id: string;
+    openingFloat: number;
+    countedCash: number | null;
+    cashVariance: number | null;
+    notes: string | null;
+    status: string;
+    closedAt: string | null;
+    closedByName: string | null;
+  } | null;
   metrics: {
+    openingFloat: number;
     salesTotal: number;
+    salesCount: number;
+    debtCollectionsTotal: number;
     cashReceived: number;
     bankReceived: number;
     cardReceived: number;
     expenseTotal: number;
+    cashExpenses: number;
+    bankExpenses: number;
+    cardExpenses: number;
     expectedCash: number;
     countedCash?: number;
     cashVariance?: number;
     outstandingBalance: number;
     bankProofsMissing: number;
   };
+  ledger: CashbookEntry[];
   inventoryChecks: InventoryCheck[];
   flags: ReconciliationFlag[];
   aiSummary: string;
@@ -28,7 +59,7 @@ export type DailyReconciliation = {
   limitations: string[];
 };
 
-const money = (value: number) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(value);
+const money = (value: number) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(value);
 const numeric = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -40,7 +71,10 @@ function dateBounds(date?: string) {
   const start = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate());
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
-  return { start, end, key: start.toISOString().slice(0, 10) };
+  const yyyy = start.getFullYear();
+  const mm = String(start.getMonth() + 1).padStart(2, '0');
+  const dd = String(start.getDate()).padStart(2, '0');
+  return { start, end, key: `${yyyy}-${mm}-${dd}` };
 }
 
 function methodOf(value: string | null | undefined): PaymentMethod {
@@ -49,12 +83,12 @@ function methodOf(value: string | null | undefined): PaymentMethod {
 
 function fallbackSummary(metrics: DailyReconciliation['metrics'], flags: ReconciliationFlag[]) {
   const cashPart = metrics.countedCash === undefined
-    ? `Expected cash is ${money(metrics.expectedCash)}; enter the physical cash count to complete the cash check.`
-    : metrics.cashVariance === 0
-      ? `Cash count matches the expected ${money(metrics.expectedCash)}.`
-      : `Cash count differs from expected by ${money(Math.abs(metrics.cashVariance || 0))}.`;
+    ? `Expected cash in till is ${money(metrics.expectedCash)} (opening float ${money(metrics.openingFloat)} + ${money(metrics.cashReceived)} cash in - ${money(metrics.cashExpenses)} cash expenses). Enter physical cash count to close the till.`
+    : Math.abs(metrics.cashVariance || 0) < 1
+      ? `Physical cash matches the expected till balance of ${money(metrics.expectedCash)}.`
+      : `Counted cash differs from expected by ${money(Math.abs(metrics.cashVariance || 0))} (${(metrics.cashVariance || 0) < 0 ? 'short' : 'over'}).`;
   const priority = flags.find((flag) => flag.severity === 'danger' || flag.severity === 'warning');
-  return `${cashPart} ${priority ? `${priority.title}: ${priority.detail}` : 'No high-priority reconciliation issue was found.'}`;
+  return `${cashPart} ${priority ? `${priority.title}: ${priority.detail}` : 'All checked figures balance cleanly.'}`;
 }
 
 async function aiNarrative(date: string, metrics: DailyReconciliation['metrics'], flags: ReconciliationFlag[]) {
@@ -84,78 +118,270 @@ Flags: ${JSON.stringify(flags)}
 }
 
 /**
- * Produces a data-grounded daily reconciliation. Actual cash and physical
- * stock are optional operator inputs; without them the report refuses to
- * invent a cash shortage or an unrecorded sale.
+ * Produces an accounting-grade daily cashbook and reconciliation.
+ * Captures:
+ *  - Opening cash float
+ *  - All payments received on the selected day (including debt repayments on older sales)
+ *  - Cash vs Bank vs Card expenses
+ *  - Chronological cashbook ledger replacing paper books
+ *  - Optional physical cash & stock count checks
  */
-export async function buildDailyReconciliation(shopId: string, options: { date?: string; countedCash?: number; stockCounts?: Array<{ productId: string; actualStock: number }> }): Promise<DailyReconciliation> {
+export async function buildDailyReconciliation(
+  shopId: string,
+  options: {
+    date?: string;
+    openingFloat?: number;
+    countedCash?: number;
+    stockCounts?: Array<{ productId: string; actualStock: number }>;
+  }
+): Promise<DailyReconciliation> {
   const { start, end, key } = dateBounds(options.date);
-  const [sales, expenses, products] = await Promise.all([
+
+  const [todaySales, todayInstallments, expenses, products, savedRecord] = await Promise.all([
     prisma.sale.findMany({
       where: { shopId, createdAt: { gte: start, lt: end } },
       orderBy: { createdAt: 'asc' },
       select: {
-        id: true, orderId: true, totalAmount: true, amountPaid: true, outstandingBalance: true, paymentType: true, paymentMethod: true, proofOfPayment: true,
-        installments: { select: { amount: true, paymentMethod: true, proofOfPayment: true } },
+        id: true,
+        orderId: true,
+        totalAmount: true,
+        amountPaid: true,
+        outstandingBalance: true,
+        paymentType: true,
+        paymentMethod: true,
+        proofOfPayment: true,
+        bankReference: true,
+        createdAt: true,
+        customer: { select: { name: true } },
+        installments: { select: { id: true } },
         saleItems: { select: { quantity: true, discountPercent: true, productId: true, product: { select: { name: true } } } },
       },
     }),
-    prisma.expense.findMany({ where: { shopId, expenseDate: { gte: start, lt: end } }, select: { amount: true } }),
+    prisma.installment.findMany({
+      where: {
+        sale: { shopId },
+        createdAt: { gte: start, lt: end },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        amount: true,
+        paymentMethod: true,
+        proofOfPayment: true,
+        bankReference: true,
+        notes: true,
+        createdAt: true,
+        sale: {
+          select: {
+            id: true,
+            orderId: true,
+            createdAt: true,
+            proofOfPayment: true,
+            customer: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    prisma.expense.findMany({
+      where: { shopId, expenseDate: { gte: start, lt: end } },
+      orderBy: { expenseDate: 'asc' },
+      select: {
+        id: true,
+        category: true,
+        amount: true,
+        paymentMethod: true,
+        reference: true,
+        note: true,
+        expenseDate: true,
+        paidByUser: { select: { name: true } },
+      },
+    }),
     prisma.product.findMany({ where: { shopId }, select: { id: true, name: true, stock: true }, orderBy: { stock: 'asc' } }),
+    prisma.dailyReconciliationRecord.findUnique({
+      where: { shopId_reconciliationDate: { shopId, reconciliationDate: key } },
+      include: { closedBy: { select: { name: true } } },
+    }).catch(() => null),
   ]);
 
   const receipts: Record<PaymentMethod, number> = { cash: 0, bank_transfer: 0, card: 0 };
   const dailySold = new Map<string, number>();
   const flags: ReconciliationFlag[] = [];
+  const ledger: CashbookEntry[] = [];
+
   let outstandingBalance = 0;
   let bankProofsMissing = 0;
   let highDiscountLines = 0;
+  let debtCollectionsTotal = 0;
 
-  for (const sale of sales) {
+  // 1. Process all installment payments received TODAY (both today's sales AND prior-day debt repayments)
+  for (const inst of todayInstallments) {
+    const method = methodOf(inst.paymentMethod);
+    const amt = numeric(inst.amount);
+    receipts[method] += amt;
+
+    const isPriorSale = inst.sale.createdAt < start;
+    if (isPriorSale) debtCollectionsTotal += amt;
+
+    const hasProof = Boolean(inst.proofOfPayment || inst.sale.proofOfPayment);
+    if (method === 'bank_transfer' && !hasProof) bankProofsMissing += 1;
+
+    ledger.push({
+      id: `inst-${inst.id}`,
+      time: inst.createdAt.toISOString(),
+      type: isPriorSale ? 'debt_collection' : 'sale',
+      direction: 'in',
+      paymentMethod: method,
+      amount: amt,
+      label: isPriorSale ? `Debt Payment (#${inst.sale.orderId})` : `Sale #${inst.sale.orderId}`,
+      counterparty: inst.sale.customer?.name || 'Walk-in customer',
+      reference: inst.bankReference || inst.notes || null,
+      orderId: inst.sale.orderId,
+      hasProof,
+    });
+  }
+
+  // 2. Process today's sales for totals, discounts, stock sold, and legacy full sales without installment rows
+  for (const sale of todaySales) {
     outstandingBalance += numeric(sale.outstandingBalance);
-    if (sale.paymentType === 'installment' && sale.installments.length) {
-      for (const installment of sale.installments) {
-        const method = methodOf(installment.paymentMethod);
-        receipts[method] += numeric(installment.amount);
-        if (method === 'bank_transfer' && !installment.proofOfPayment) bankProofsMissing += 1;
+
+    if (sale.installments.length === 0) {
+      const paid = numeric(sale.amountPaid);
+      if (paid > 0) {
+        const method = methodOf(sale.paymentMethod);
+        receipts[method] += paid;
+        const hasProof = Boolean(sale.proofOfPayment);
+        if (method === 'bank_transfer' && !hasProof) bankProofsMissing += 1;
+        ledger.push({
+          id: `sale-${sale.id}`,
+          time: sale.createdAt.toISOString(),
+          type: 'sale',
+          direction: 'in',
+          paymentMethod: method,
+          amount: paid,
+          label: `Sale #${sale.orderId}`,
+          counterparty: sale.customer?.name || 'Walk-in customer',
+          reference: sale.bankReference || null,
+          orderId: sale.orderId,
+          hasProof,
+        });
       }
-    } else {
-      const method = methodOf(sale.paymentMethod);
-      receipts[method] += numeric(sale.amountPaid) || numeric(sale.totalAmount);
-      if (method === 'bank_transfer' && !sale.proofOfPayment && !sale.installments.some((installment) => installment.proofOfPayment)) bankProofsMissing += 1;
     }
+
     for (const item of sale.saleItems) {
       dailySold.set(item.productId, (dailySold.get(item.productId) || 0) + item.quantity);
       if (numeric(item.discountPercent) >= 20) highDiscountLines += 1;
     }
   }
 
-  const salesTotal = sales.reduce((sum, sale) => sum + numeric(sale.totalAmount), 0);
-  const expenseTotal = expenses.reduce((sum, expense) => sum + numeric(expense.amount), 0);
-  const expectedCash = receipts.cash - expenseTotal;
-  const countedCash = options.countedCash === undefined ? undefined : Math.max(0, numeric(options.countedCash));
+  // 3. Process today's expenses separated by payment method
+  let cashExpenses = 0;
+  let bankExpenses = 0;
+  let cardExpenses = 0;
+  for (const exp of expenses) {
+    const amt = numeric(exp.amount);
+    const method = methodOf(exp.paymentMethod);
+    if (method === 'bank_transfer') bankExpenses += amt;
+    else if (method === 'card') cardExpenses += amt;
+    else cashExpenses += amt;
+
+    ledger.push({
+      id: `exp-${exp.id}`,
+      time: exp.expenseDate.toISOString(),
+      type: 'expense',
+      direction: 'out',
+      paymentMethod: method,
+      amount: amt,
+      label: `Expense: ${exp.category}`,
+      counterparty: exp.paidByUser?.name || 'Shop Staff',
+      reference: exp.reference || exp.note || null,
+    });
+  }
+
+  ledger.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+
+  const salesTotal = todaySales.reduce((sum, sale) => sum + numeric(sale.totalAmount), 0);
+  const expenseTotal = cashExpenses + bankExpenses + cardExpenses;
+  const openingFloat = options.openingFloat !== undefined
+    ? Math.max(0, numeric(options.openingFloat))
+    : savedRecord
+      ? numeric(savedRecord.openingFloat)
+      : 0;
+
+  const expectedCash = openingFloat + receipts.cash - cashExpenses;
+  const countedCash = options.countedCash !== undefined
+    ? Math.max(0, numeric(options.countedCash))
+    : savedRecord?.countedCash != null
+      ? numeric(savedRecord.countedCash)
+      : undefined;
   const cashVariance = countedCash === undefined ? undefined : countedCash - expectedCash;
 
   if (countedCash === undefined) {
-    flags.push({ severity: 'info', title: 'Cash count needed', detail: `System expects ${money(expectedCash)} cash after ${money(expenseTotal)} of recorded expenses. Enter the physical cash count to complete this check.` });
+    flags.push({
+      severity: 'info',
+      title: 'Cash count needed',
+      detail: `Expected till balance is ${money(expectedCash)} (opening float ${money(openingFloat)} + ${money(receipts.cash)} cash in − ${money(cashExpenses)} cash expenses). Enter your physical cash count to close the day.`,
+    });
   } else {
     const variance = cashVariance ?? 0;
-    if (variance < -0.01) {
-      flags.push({ severity: 'danger', title: 'Cash is short', detail: `Counted cash is ${money(Math.abs(variance))} below the expected amount. Review cash sales and recorded expenses.` });
-    } else if (variance > 0.01) {
-      flags.push({ severity: 'warning', title: 'Cash is over', detail: `Counted cash is ${money(variance)} above the expected amount. Look for an unrecorded cash sale or expense.` });
+    if (variance < -0.5) {
+      flags.push({
+        severity: 'danger',
+        title: 'Cash till is short',
+        detail: `Counted cash is ${money(Math.abs(variance))} below expected. Check cash sales, change given, and unrecorded petty cash expenses.`,
+      });
+    } else if (variance > 0.5) {
+      flags.push({
+        severity: 'warning',
+        title: 'Cash till is over',
+        detail: `Counted cash is ${money(variance)} above expected. Check for an unrecorded cash sale or duplicate expense entry.`,
+      });
     } else {
-      flags.push({ severity: 'success', title: 'Cash reconciles', detail: `Physical cash matches the expected ${money(expectedCash)}.` });
+      flags.push({
+        severity: 'success',
+        title: 'Cash till reconciles',
+        detail: `Physical cash matches expected till balance (${money(expectedCash)}).`,
+      });
     }
   }
-  if (bankProofsMissing) flags.push({ severity: 'warning', title: 'Bank payment proofs missing', detail: `${bankProofsMissing} bank-transfer payment${bankProofsMissing === 1 ? '' : 's'} need a proof image or operator review.` });
-  if (outstandingBalance > 0) flags.push({ severity: 'warning', title: 'Outstanding customer balances', detail: `${money(outstandingBalance)} remains unpaid from today's sales.` });
-  if (highDiscountLines) flags.push({ severity: 'info', title: 'High discounts recorded', detail: `${highDiscountLines} item line${highDiscountLines === 1 ? '' : 's'} had a discount of 20% or more.` });
+
+  if (bankProofsMissing) {
+    flags.push({
+      severity: 'warning',
+      title: 'Bank transfers missing receipt proof',
+      detail: `${bankProofsMissing} transfer payment${bankProofsMissing === 1 ? '' : 's'} have no uploaded receipt — match them against your bank statement.`,
+    });
+  }
+  if (outstandingBalance > 0) {
+    flags.push({
+      severity: 'warning',
+      title: 'New credit balances today',
+      detail: `${money(outstandingBalance)} remains unpaid from today's sales.`,
+    });
+  }
+  if (debtCollectionsTotal > 0) {
+    flags.push({
+      severity: 'success',
+      title: 'Debt collections included',
+      detail: `${money(debtCollectionsTotal)} was collected today toward previous credit sales and included in today's cashbook.`,
+    });
+  }
+  if (highDiscountLines) {
+    flags.push({
+      severity: 'info',
+      title: 'High discounts recorded',
+      detail: `${highDiscountLines} line item${highDiscountLines === 1 ? '' : 's'} had a discount of 20% or more.`,
+    });
+  }
 
   const productById = new Map(products.map((product) => [product.id, product]));
-  const suggestedIds = [...products.filter((product) => product.stock <= 10).map((product) => product.id), ...[...dailySold.entries()].sort((left, right) => right[1] - left[1]).map(([id]) => id)];
+  const suggestedIds = [
+    ...[...dailySold.entries()].sort((left, right) => right[1] - left[1]).map(([id]) => id),
+    ...products.filter((product) => product.stock <= 10).map((product) => product.id),
+  ];
   const seen = new Set<string>();
-  const suppliedCounts = new Map((options.stockCounts || []).map((count) => [count.productId, Math.max(0, Math.floor(numeric(count.actualStock)))]));
+  const suppliedCounts = new Map(
+    (options.stockCounts || []).map((count) => [count.productId, Math.max(0, Math.floor(numeric(count.actualStock)))])
+  );
   const inventoryChecks: InventoryCheck[] = [];
   for (const id of suggestedIds) {
     if (seen.has(id) || inventoryChecks.length >= 12) continue;
@@ -164,22 +390,73 @@ export async function buildDailyReconciliation(shopId: string, options: { date?:
     if (!product) continue;
     const actualStock = suppliedCounts.get(id);
     const variance = actualStock === undefined ? undefined : actualStock - product.stock;
-    inventoryChecks.push({ productId: product.id, name: product.name, systemStock: product.stock, todaySold: dailySold.get(product.id) || 0, actualStock, variance });
-    if (variance !== undefined && variance < 0) flags.push({ severity: 'danger', title: `Stock is short: ${product.name}`, detail: `Physical count is ${Math.abs(variance)} unit${Math.abs(variance) === 1 ? '' : 's'} below system stock. Review unrecorded sales, damage, or shrinkage.` });
-    if (variance !== undefined && variance > 0) flags.push({ severity: 'warning', title: `Stock is over: ${product.name}`, detail: `Physical count is ${variance} unit${variance === 1 ? '' : 's'} above system stock. Review unrecorded receiving or count accuracy.` });
+    inventoryChecks.push({
+      productId: product.id,
+      name: product.name,
+      systemStock: product.stock,
+      todaySold: dailySold.get(product.id) || 0,
+      actualStock,
+      variance,
+    });
+    if (variance !== undefined && variance < 0) {
+      flags.push({
+        severity: 'danger',
+        title: `Stock is short: ${product.name}`,
+        detail: `Physical count is ${Math.abs(variance)} unit${Math.abs(variance) === 1 ? '' : 's'} below system stock. Review unrecorded sales or shrinkage.`,
+      });
+    }
+    if (variance !== undefined && variance > 0) {
+      flags.push({
+        severity: 'warning',
+        title: `Stock is over: ${product.name}`,
+        detail: `Physical count is ${variance} unit${variance === 1 ? '' : 's'} above system stock. Review receiving or count accuracy.`,
+      });
+    }
   }
 
-  if (!inventoryChecks.some((check) => check.actualStock !== undefined)) flags.push({ severity: 'info', title: 'Physical stock counts needed', detail: 'Enter actual counts for suggested fast-moving or low-stock products to detect a real inventory variance.' });
+  const metrics: DailyReconciliation['metrics'] = {
+    openingFloat,
+    salesTotal,
+    salesCount: todaySales.length,
+    debtCollectionsTotal,
+    cashReceived: receipts.cash,
+    bankReceived: receipts.bank_transfer,
+    cardReceived: receipts.card,
+    expenseTotal,
+    cashExpenses,
+    bankExpenses,
+    cardExpenses,
+    expectedCash,
+    countedCash,
+    cashVariance,
+    outstandingBalance,
+    bankProofsMissing,
+  };
 
-  const metrics = { salesTotal, cashReceived: receipts.cash, bankReceived: receipts.bank_transfer, cardReceived: receipts.card, expenseTotal, expectedCash, countedCash, cashVariance, outstandingBalance, bankProofsMissing };
   const narrative = await aiNarrative(key, metrics, flags);
   return {
     date: key,
+    savedClose: savedRecord
+      ? {
+          id: savedRecord.id,
+          openingFloat: numeric(savedRecord.openingFloat),
+          countedCash: savedRecord.countedCash != null ? numeric(savedRecord.countedCash) : null,
+          cashVariance: savedRecord.cashVariance != null ? numeric(savedRecord.cashVariance) : null,
+          notes: savedRecord.notes,
+          status: savedRecord.status,
+          closedAt: savedRecord.closedAt ? savedRecord.closedAt.toISOString() : null,
+          closedByName: savedRecord.closedBy?.name || null,
+        }
+      : null,
     metrics,
+    ledger,
     inventoryChecks,
     flags,
     aiSummary: narrative.summary,
     actionItems: narrative.actionItems,
-    limitations: ['Expected cash assumes recorded expenses were paid from the till because expenses do not yet store a payment method.', 'A possible unrecorded sale is only flagged after a physical stock count differs from the live system stock.'],
+    limitations: [
+      'Only expenses paid with Cash are deducted from expected till cash; Bank Transfer and Card expenses appear under Bank Outflows.',
+      'Physical stock variance is flagged only after you enter an actual shelf count.',
+    ],
   };
 }

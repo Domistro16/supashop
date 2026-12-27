@@ -15,7 +15,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { addProduct } from "@/supabaseClient";
+import { addProduct } from "@/lib/shopClient";
 import { useState, useEffect } from "react";
 import { Supplier, Product, products as productsApi } from "@/lib/api";
 import {

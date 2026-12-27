@@ -17,6 +17,7 @@
     "test:mobile-catalogue-import": "tsx scripts/test-mobile-catalogue-import.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
     "@fullcalendar/core": "^6.1.15",
     "@fullcalendar/daygrid": "^6.1.15",
     "@fullcalendar/interaction": "^6.1.15",
@@ -37,7 +38,6 @@
     "@radix-ui/react-tabs": "^1.1.0",
     "@react-jvectormap/core": "^1.0.4",
     "@react-jvectormap/world": "^1.1.2",
-    "@supabase/supabase-js": "^2.57.2",
     "@tanstack/react-table": "^8.21.3",
     "apexcharts": "^4.1.0",
     "bcryptjs": "^2.4.3",

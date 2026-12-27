@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: supashop-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: supashop
+      POSTGRES_PASSWORD: supashop_password
+      POSTGRES_DB: supashop
+    ports:
+      - "5432:5432"
+    volumes:
+      - supashop_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supashop -d supashop"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  supashop_pgdata:
