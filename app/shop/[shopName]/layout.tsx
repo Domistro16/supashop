@@ -183,6 +183,7 @@ export default async function ShopLayout({
 
                 <Toaster
                     position="bottom-right"
+                    containerStyle={{ zIndex: 200000 }}
                     toastOptions={{
                         className: 'dark:bg-gray-800 dark:text-white',
                     }}

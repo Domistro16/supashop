@@ -123,9 +123,17 @@ export default function ClientLayout({
           <AuthProvider>
             <Toaster
               position="top-right"
+              containerStyle={{ zIndex: 200000, top: 16, right: 16 }}
               toastOptions={{
                 duration: 4000,
-                style: { background: '#333', color: '#fff' },
+                style: {
+                  background: '#111827',
+                  color: '#fff',
+                  borderRadius: '12px',
+                  fontSize: '13px',
+                  padding: '10px 14px',
+                  boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.25)',
+                },
                 success: { duration: 3000, iconTheme: { primary: '#10b981', secondary: '#fff' } },
                 error: { duration: 4000, iconTheme: { primary: '#ef4444', secondary: '#fff' } },
               }}
@@ -146,9 +154,17 @@ export default function ClientLayout({
             <UserProvider>
               <Toaster
                 position="top-right"
+                containerStyle={{ zIndex: 200000, top: 16, right: 16 }}
                 toastOptions={{
                   duration: 4000,
-                  style: { background: '#333', color: '#fff' },
+                  style: {
+                    background: '#111827',
+                    color: '#fff',
+                    borderRadius: '12px',
+                    fontSize: '13px',
+                    padding: '10px 14px',
+                    boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.25)',
+                  },
                   success: { duration: 3000, iconTheme: { primary: '#10b981', secondary: '#fff' } },
                   error: { duration: 4000, iconTheme: { primary: '#ef4444', secondary: '#fff' } },
                 }}
@@ -171,14 +187,22 @@ export default function ClientLayout({
               <DataRefreshProvider>
                 <Toaster
                   position="top-right"
+                  containerStyle={{ zIndex: 200000, top: 76, right: 20 }}
                   toastOptions={{
                     duration: 4000,
-                    style: { background: '#333', color: '#fff' },
+                    style: {
+                      background: '#111827',
+                      color: '#fff',
+                      borderRadius: '12px',
+                      fontSize: '13px',
+                      padding: '10px 14px',
+                      boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.25)',
+                    },
                     success: { duration: 3000, iconTheme: { primary: '#10b981', secondary: '#fff' } },
                     error: { duration: 4000, iconTheme: { primary: '#ef4444', secondary: '#fff' } },
                   }}
                 />
-                <SonnerToaster position="top-right" />
+                <SonnerToaster position="top-right" offset={76} />
                 <OnboardingGate>
                   <AppLayout>{children}</AppLayout>
                 </OnboardingGate>
