@@ -81,12 +81,12 @@ export async function GET(request: NextRequest) {
                 card: 0,
             };
 
-            const calcSaleMargin = (sale: { totalAmount: any; saleItems?: Array<{ quantity: number; costPrice: any }> }) => {
+            const calcSaleMargin = (sale: { totalAmount: any; saleItems?: Array<{ quantity: any; costPrice: any }> }) => {
                 const saleTotal = Number(sale.totalAmount);
                 if (saleTotal <= 0) return 0;
                 const totalCost = (sale.saleItems || []).reduce((acc, item) => {
                     const cost = Number(item.costPrice) > 0 ? Number(item.costPrice) : 0;
-                    return acc + item.quantity * cost;
+                    return acc + Number(item.quantity) * cost;
                 }, 0);
                 return (saleTotal - totalCost) / saleTotal;
             };

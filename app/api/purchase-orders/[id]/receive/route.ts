@@ -47,7 +47,8 @@ export async function POST(
     if (items && Array.isArray(items)) {
       // Partial receive - specific items
       for (const item of items) {
-        if (!item.itemId || !item.quantityReceived || item.quantityReceived <= 0) {
+        const qtyReceived = Math.round(Number(item.quantityReceived) * 1000) / 1000;
+        if (!item.itemId || !Number.isFinite(qtyReceived) || qtyReceived <= 0) {
           return NextResponse.json({ error: 'Each item must have itemId and positive quantityReceived' }, { status: 400 });
         }
 
@@ -56,22 +57,22 @@ export async function POST(
           return NextResponse.json({ error: `Item ${item.itemId} not found in this PO` }, { status: 404 });
         }
 
-        const remaining = poItem.quantityOrdered - poItem.quantityReceived;
-        if (item.quantityReceived > remaining) {
+        const remaining = Math.round((Number(poItem.quantityOrdered) - Number(poItem.quantityReceived)) * 1000) / 1000;
+        if (qtyReceived > remaining + 0.0005) {
           return NextResponse.json({
-            error: `Cannot receive more than ordered. Item ${poItem.product.name}: ordered ${poItem.quantityOrdered}, already received ${poItem.quantityReceived}, remaining ${remaining}`,
+            error: `Cannot receive more than ordered. Item ${poItem.product.name}: ordered ${Number(poItem.quantityOrdered)}, already received ${Number(poItem.quantityReceived)}, remaining ${remaining}`,
           }, { status: 400 });
         }
 
         receivedItems.push({
           itemId: item.itemId,
-          quantityReceived: item.quantityReceived,
+          quantityReceived: qtyReceived,
         });
       }
     } else {
       // Full receive - all remaining items
       for (const poItem of purchaseOrder.items) {
-        const remaining = poItem.quantityOrdered - poItem.quantityReceived;
+        const remaining = Math.round((Number(poItem.quantityOrdered) - Number(poItem.quantityReceived)) * 1000) / 1000;
         if (remaining > 0) {
           receivedItems.push({
             itemId: poItem.id,
@@ -150,7 +151,7 @@ export async function POST(
     });
 
     const isFullyReceived = updatedPO!.items.every(
-      item => item.quantityReceived >= item.quantityOrdered
+      item => Number(item.quantityReceived) + 0.0005 >= Number(item.quantityOrdered)
     );
 
     // Update PO status

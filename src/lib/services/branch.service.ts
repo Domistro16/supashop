@@ -153,8 +153,8 @@ export async function createStockTransfer(args: {
     }
     if (args.items.length === 0) throw new Error('Transfer must include at least one item');
     for (const item of args.items) {
-        if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-            throw new Error('Each item must have a positive integer quantity');
+        if (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
+            throw new Error('Each item must have a positive quantity');
         }
     }
 
@@ -177,8 +177,8 @@ export async function createStockTransfer(args: {
 
     for (const item of args.items) {
         const p = fromProducts.find((fp) => fp.id === item.fromProductId)!;
-        if (p.stock < item.quantity) {
-            throw new Error(`Not enough stock for ${p.name} (have ${p.stock}, need ${item.quantity})`);
+        if (Number(p.stock) < Number(item.quantity)) {
+            throw new Error(`Not enough stock for ${p.name} (have ${Number(p.stock)}, need ${item.quantity})`);
         }
     }
 
@@ -279,7 +279,7 @@ export async function completeStockTransfer(transferId: string): Promise<void> {
                 data: { stock: { increment: item.quantity } },
             });
             await recordStockMovement(tx, {
-                shopId: transfer.toShopId, productId: toProductId, quantityDelta: item.quantity,
+                shopId: transfer.toShopId, productId: toProductId, quantityDelta: Number(item.quantity),
                 movementType: 'transfer_in', referenceType: 'stock_transfer', referenceId: transferId,
                 createdById: transfer.createdByUserId,
             });

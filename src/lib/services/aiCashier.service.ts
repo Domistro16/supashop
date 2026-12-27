@@ -111,15 +111,16 @@ ${instruction}`;
       clarifications.push('One product in the note was not recognised in this shop and was left out.');
       continue;
     }
-    const requestedQuantity = Math.floor(numeric(candidate.quantity));
-    if (requestedQuantity < 1) {
+    const requestedQuantity = Math.round(numeric(candidate.quantity) * 1000) / 1000;
+    if (requestedQuantity <= 0) {
       clarifications.push(`${product.name} needs a quantity before this sale can be confirmed.`);
       continue;
     }
+    const availableStock = Number(product.stock);
     const current = merged.get(product.id) || { quantity: 0, discountPercent: 0 };
-    const desiredQuantity = current.quantity + requestedQuantity;
-    const quantity = Math.min(product.stock, desiredQuantity);
-    if (desiredQuantity > product.stock) clarifications.push(`${product.name}: requested ${desiredQuantity}, but only ${product.stock} are available.`);
+    const desiredQuantity = Math.round((current.quantity + requestedQuantity) * 1000) / 1000;
+    const quantity = Math.min(availableStock, desiredQuantity);
+    if (desiredQuantity > availableStock) clarifications.push(`${product.name}: requested ${desiredQuantity}, but only ${availableStock} are available.`);
     const discountPercent = Math.max(0, Math.min(100, numeric(candidate.discountPercent)));
     merged.set(product.id, { quantity, discountPercent });
   }

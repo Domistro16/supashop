@@ -107,17 +107,17 @@ export async function createProduct(req: AuthRequest, res: Response) {
       );
 
       // Check for low stock and create notification if needed
-      if (product.stock <= 10) {
+      if (Number(product.stock) <= 10) {
         await createNotification(
           req.shopId,
           req.user.id,
           'low_stock',
           'Low Stock Alert',
-          `Product "${product.name}" is running low on stock. Current quantity: ${product.stock} units.`,
+          `Product "${product.name}" is running low on stock. Current quantity: ${Number(product.stock)} ${product.unitLabel || 'units'}.`,
           {
             productId: product.id,
             productName: product.name,
-            stock: product.stock,
+            stock: Number(product.stock),
           }
         );
       }
@@ -180,17 +180,17 @@ export async function updateProduct(req: AuthRequest, res: Response) {
       });
 
       // Check for low stock after update and create notification if needed
-      if ((stock !== undefined && stock <= 10) || product.stock <= 10) {
+      if ((stock !== undefined && stock <= 10) || Number(product.stock) <= 10) {
         await createNotification(
           req.shopId!,
           req.user.id,
           'low_stock',
           'Low Stock Alert',
-          `Product "${product.name}" is running low on stock. Current quantity: ${product.stock} units.`,
+          `Product "${product.name}" is running low on stock. Current quantity: ${Number(product.stock)} ${product.unitLabel || 'units'}.`,
           {
             productId: product.id,
             productName: product.name,
-            stock: product.stock,
+            stock: Number(product.stock),
           }
         );
       }

@@ -43,7 +43,9 @@ export interface AuthResponse {
 export interface Product {
   id: string;
   name: string;
-  stock: number;
+  stock: number | string;
+  unitLabel?: string;
+  allowDecimalQty?: boolean;
   price: string | number;
   costPrice?: string | number;
   categoryName?: string;
@@ -410,6 +412,8 @@ export const products = {
   create: async (data: {
     name: string;
     stock: number;
+    unitLabel?: string;
+    allowDecimalQty?: boolean;
     price: number;
     costPrice?: number;
     categoryName?: string;
@@ -428,6 +432,8 @@ export const products = {
   update: async (id: string, data: {
     name?: string;
     stock?: number;
+    unitLabel?: string;
+    allowDecimalQty?: boolean;
     price?: number;
     costPrice?: number;
     categoryName?: string;

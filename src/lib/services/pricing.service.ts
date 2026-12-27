@@ -67,8 +67,9 @@ export async function priceSaleLines(db: Db, shopId: string, customerId: string 
       };
     }
 
-    const quantity = Math.floor(Number(input.quantity));
-    if (!Number.isFinite(quantity) || quantity < 1) throw new Error('Every item needs a positive whole-number quantity');
+    const rawQuantity = Number(input.quantity);
+    const quantity = Number.isFinite(rawQuantity) ? Math.round(rawQuantity * 1000) / 1000 : NaN;
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Every item needs a positive quantity');
     const packs = Math.floor(Number(input.packQuantity || 0));
     const isPack = input.unitMode === 'pack' && packs > 0 && quantity >= packs * Math.max(1, product.packSize);
     const packSize = Math.max(1, product.packSize);
@@ -79,7 +80,7 @@ export async function priceSaleLines(db: Db, shopId: string, customerId: string 
       unitMode: isPack ? 'pack' as const : 'piece' as const,
       packQuantity: isPack ? packs : null, packSize: isPack ? packSize : null,
       packName: isPack ? product.packName : null, packPrice: isPack ? packPrice : null,
-      lineTotal: gross * (1 - discountPercent / 100),
+      lineTotal: Math.round(gross * (1 - discountPercent / 100) * 100) / 100,
     };
   });
 }

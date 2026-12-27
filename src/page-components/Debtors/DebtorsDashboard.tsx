@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Clock, Loader2, Phone, Wallet, X } from 'lucide-react'
+import { Clock, FileText, Loader2, Phone, Wallet, X } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import { Link } from '@/lib/react-router-compat'
 import { Button } from '@/components/ui/button'
 import Spinner from '@/components/ui/Spinner'
 import { getSales } from '@/lib/shopClient'
 import api from '@/lib/api'
+import CompanyStatementModal from '@/components/customers/CompanyStatementModal'
 
 type Debtor = {
   id: string
@@ -53,6 +54,7 @@ export default function DebtorsDashboard() {
   const [debtors, setDebtors] = useState<Debtor[]>([])
   const [search, setSearch] = useState('')
   const [activeSale, setActiveSale] = useState<Debtor | null>(null)
+  const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null)
   const [paymentAmount, setPaymentAmount] = useState<number | ''>('')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bank_transfer' | 'card'>('cash')
   const [bankName, setBankName] = useState('')
@@ -264,10 +266,23 @@ export default function DebtorsDashboard() {
                     </div>
                   )}
                 </div>
-                <div className="text-right">
-                  <div className="text-xs text-gray-500 uppercase">Owed</div>
-                  <div className="text-lg font-bold text-orange-600 dark:text-orange-400">
-                    {formatCurrency(group.totalOutstanding)}
+                <div className="flex items-center gap-3">
+                  {group.customerId !== '__walkin__' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStatementCustomerId(group.customerId)}
+                      className="text-xs gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Statement
+                    </Button>
+                  )}
+                  <div className="text-right">
+                    <div className="text-xs text-gray-500 uppercase">Owed</div>
+                    <div className="text-lg font-bold text-orange-600 dark:text-orange-400">
+                      {formatCurrency(group.totalOutstanding)}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -456,6 +471,13 @@ export default function DebtorsDashboard() {
             </div>
           </div>
         </div>
+      )}
+
+      {statementCustomerId && (
+        <CompanyStatementModal
+          customerId={statementCustomerId}
+          onClose={() => setStatementCustomerId(null)}
+        />
       )}
     </div>
   )

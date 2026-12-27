@@ -77,6 +77,15 @@ export function useCommandPalette(query: string) {
       keywords: ["cashbook", "reconcile", "close", "eod", "till", "daily", "book"],
     },
     {
+      id: "nav-daily-reports",
+      category: "Navigation",
+      title: "BOD & EOD Daily Reports",
+      subtitle: "Morning & evening management briefings + WhatsApp copy",
+      icon: "☀️",
+      path: "/reports/daily",
+      keywords: ["bod", "eod", "morning", "evening", "daily report", "whatsapp", "stock"],
+    },
+    {
       id: "nav-bank-recon",
       category: "Navigation",
       title: "Bank Statement Reconciliation",

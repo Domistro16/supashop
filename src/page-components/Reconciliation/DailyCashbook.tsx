@@ -20,12 +20,14 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   PackageCheck,
+  Scale,
 } from 'lucide-react';
 import { useUser } from '@/context/UserContext';
 import { Link } from '@/lib/react-router-compat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { DailyReconciliation } from '@/lib/services/dailyReconciliation.service';
+import StockAdjustmentModal from '@/components/products/StockAdjustmentModal';
 
 interface CloseHistoryRecord {
   id: string;
@@ -68,6 +70,7 @@ export default function DailyCashbook() {
   const [countedCash, setCountedCash] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [stockCounts, setStockCounts] = useState<Record<string, string>>({});
+  const [spoilageOpen, setSpoilageOpen] = useState(false);
 
   const [report, setReport] = useState<DailyReconciliation | null>(null);
   const [history, setHistory] = useState<CloseHistoryRecord[]>([]);
@@ -246,6 +249,21 @@ export default function DailyCashbook() {
               Closed Days ({history.length})
             </button>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSpoilageOpen(true)}
+            className="gap-1.5 text-xs"
+          >
+            <Scale className="w-3.5 h-3.5 text-amber-600" />
+            Log Spoilage / Adjust Stock
+          </Button>
+          <Link
+            href="/reports/daily"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+          >
+            BOD / EOD Report
+          </Link>
           <Link
             href="/bank-reconciliation"
             className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100"
@@ -715,6 +733,7 @@ export default function DailyCashbook() {
                         <Input
                           type="number"
                           min={0}
+                          step="0.01"
                           value={stockCounts[chk.productId] ?? (chk.actualStock !== undefined ? String(chk.actualStock) : '')}
                           onChange={(e) =>
                             setStockCounts((prev) => ({ ...prev, [chk.productId]: e.target.value }))
@@ -730,6 +749,13 @@ export default function DailyCashbook() {
             </>
           )}
         </>
+      )}
+
+      {spoilageOpen && (
+        <StockAdjustmentModal
+          onClose={() => setSpoilageOpen(false)}
+          onSuccess={() => fetchReconciliation({ includeInputs: true })}
+        />
       )}
     </div>
   );

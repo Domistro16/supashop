@@ -47,10 +47,18 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName, packPrice, units = [] } = body;
+    const { name, stock, price, categoryName, supplierId, costPrice, barcode, packSize, packName, packPrice, unitLabel, allowDecimalQty, units = [] } = body;
 
     const normalizedName = typeof name === 'string' ? name.trim() : '';
-    const normalizedStock = Number(stock);
+    const normalizedUnitLabel = typeof unitLabel === 'string' && unitLabel.trim().length > 0
+      ? unitLabel.trim().slice(0, 24)
+      : 'pcs';
+    const WEIGHT_UNITS = new Set(['kg', 'g', 'lb', 'lbs', 'litre', 'litres', 'l', 'ton', 'tons']);
+    const normalizedAllowDecimal = allowDecimalQty !== undefined
+      ? Boolean(allowDecimalQty)
+      : WEIGHT_UNITS.has(normalizedUnitLabel.toLowerCase());
+    const rawStock = Number(stock);
+    const normalizedStock = Number.isFinite(rawStock) ? Math.round(rawStock * 1000) / 1000 : NaN;
     const normalizedPrice = Number(price);
     if (!normalizedName || stock === undefined || price === undefined) {
       return NextResponse.json(
@@ -58,11 +66,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!Number.isFinite(normalizedStock) || normalizedStock < 0 || !Number.isInteger(normalizedStock)) {
-      return NextResponse.json({ error: 'Stock must be a whole number of pieces, zero or more' }, { status: 400 });
+    if (!Number.isFinite(normalizedStock) || normalizedStock < 0) {
+      return NextResponse.json({ error: 'Stock must be zero or a positive quantity' }, { status: 400 });
     }
     if (!Number.isFinite(normalizedPrice) || normalizedPrice <= 0) {
-      return NextResponse.json({ error: 'Retail price must be a positive amount' }, { status: 400 });
+      return NextResponse.json({ error: 'Selling price must be a positive amount' }, { status: 400 });
     }
 
     const normalizedBarcode = typeof barcode === 'string' && barcode.trim() ? barcode.trim() : null;
@@ -79,7 +87,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Wholesale pack price must be a positive amount' }, { status: 400 });
     }
     if (normalizedPackPrice != null && normalizedPackSize <= 1) {
-      return NextResponse.json({ error: 'Set pieces per pack before setting a wholesale pack price' }, { status: 400 });
+      return NextResponse.json({ error: 'Set units per pack before setting a wholesale pack price' }, { status: 400 });
     }
 
     if (normalizedBarcode) {
@@ -99,6 +107,8 @@ export async function POST(request: NextRequest) {
         shopId,
         name: normalizedName,
         stock: normalizedStock,
+        unitLabel: normalizedUnitLabel,
+        allowDecimalQty: normalizedAllowDecimal,
         price: normalizedPrice,
         categoryName,
         supplierId: supplierId || null,
@@ -110,7 +120,7 @@ export async function POST(request: NextRequest) {
       } });
       const requestedUnits = Array.isArray(units) ? units : [];
       const unitRows = [
-        { name: 'piece', conversionFactor: 1, sellingPrice: normalizedPrice, purchaseCost: costPrice || null, isDefault: true },
+        { name: normalizedUnitLabel, conversionFactor: 1, sellingPrice: normalizedPrice, purchaseCost: costPrice || null, isDefault: true },
         ...(normalizedPackSize > 1 ? [{ name: normalizedPackName || 'pack', conversionFactor: normalizedPackSize, sellingPrice: normalizedPackPrice ?? normalizedPrice * normalizedPackSize, purchaseCost: costPrice ? Number(costPrice) * normalizedPackSize : null, isDefault: false }] : []),
         ...requestedUnits,
       ];

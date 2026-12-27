@@ -83,7 +83,9 @@ export const getProducts = async (): Promise<Product[]> => {
     return products.map((item: any) => ({
       id: item.id,
       name: item.name,
-      stock: item.stock,
+      stock: Number(item.stock) || 0,
+      unitLabel: item.unitLabel || 'pcs',
+      allowDecimalQty: Boolean(item.allowDecimalQty),
       price: item.price.toString(),
       costPrice: item.costPrice?.toString(),
       created_at: item.createdAt,
@@ -294,12 +296,16 @@ export const addProduct = async (
   packSize?: number,
   packName?: string | null,
   packPrice?: number | null,
+  unitLabel?: string,
+  allowDecimalQty?: boolean,
 ) => {
   try {
     const product = await api.products.create({
       name,
       categoryName: category,
       stock,
+      unitLabel: unitLabel || 'pcs',
+      allowDecimalQty,
       price,
       costPrice,
       supplierId: supplierId || undefined,

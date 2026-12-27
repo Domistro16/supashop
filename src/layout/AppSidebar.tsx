@@ -68,6 +68,11 @@ const navSections: NavSection[] = [
         path: "/reconciliation",
       },
       {
+        icon: <ClipboardList className="w-5 h-5" />,
+        name: "BOD / EOD Reports",
+        path: "/reports/daily",
+      },
+      {
         icon: <Landmark className="w-5 h-5" />,
         name: "Bank Reconciliation",
         path: "/bank-reconciliation",

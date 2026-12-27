@@ -112,12 +112,13 @@ async function generateUnifiedInsights(shopId: string): Promise<UnifiedInsights>
 
   // Product stats
   const productStats = products.map(p => {
-    const totalSold = p.saleItems.reduce((sum, item) => sum + item.quantity, 0);
+    const stockNum = Number(p.stock);
+    const totalSold = p.saleItems.reduce((sum, item) => sum + Number(item.quantity), 0);
     const salesVelocity = totalSold / 30;
-    const daysUntilStockout = salesVelocity > 0 ? p.stock / salesVelocity : 999;
+    const daysUntilStockout = salesVelocity > 0 ? stockNum / salesVelocity : 999;
     return {
       name: p.name,
-      stock: p.stock,
+      stock: stockNum,
       totalSold,
       salesVelocity: salesVelocity.toFixed(2),
       daysUntilStockout: Math.floor(daysUntilStockout),

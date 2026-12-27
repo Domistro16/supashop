@@ -65,7 +65,7 @@ export function detectHighDiscounts(
         saleId: string;
         discountPercent: Decimal | number;
         price: Decimal | number;
-        quantity: number;
+        quantity: Decimal | number;
         sale: {
             orderId: string;
             staff: { id: string; name: string };
@@ -81,7 +81,7 @@ export function detectHighDiscounts(
             saleId: item.saleId,
             orderId: item.sale.orderId,
             type: 'high_discount' as const,
-            amount: Number(item.price) * item.quantity,
+            amount: Number(item.price) * Number(item.quantity),
             staffName: item.sale.staff.name,
             reason: `Applied ${Number(item.discountPercent)}% discount (threshold: ${DISCOUNT_THRESHOLD}%)`,
             createdAt: item.sale.createdAt,
@@ -156,7 +156,7 @@ export function detectInventoryAnomalies(
     products: Array<{
         id: string;
         name: string;
-        stock: number;
+        stock: Decimal | number;
     }>,
     stockChangeLogs?: Array<{
         productId: string;
@@ -168,24 +168,25 @@ export function detectInventoryAnomalies(
     const warnings: InventoryWarning[] = [];
 
     for (const product of products) {
+        const stock = Number(product.stock);
         // Negative stock
-        if (product.stock < 0) {
+        if (stock < 0) {
             warnings.push({
                 productId: product.id,
                 productName: product.name,
                 type: 'negative_stock',
-                currentStock: product.stock,
-                details: `Stock is negative (${product.stock})`,
+                currentStock: stock,
+                details: `Stock is negative (${stock})`,
             });
         }
         // Low stock
-        else if (product.stock <= 5 && product.stock > 0) {
+        else if (stock <= 5 && stock > 0) {
             warnings.push({
                 productId: product.id,
                 productName: product.name,
                 type: 'low_stock',
-                currentStock: product.stock,
-                details: `Only ${product.stock} units remaining`,
+                currentStock: stock,
+                details: `Only ${stock} units remaining`,
             });
         }
     }
@@ -229,24 +230,25 @@ export function calculateProductMetrics(
     products: Array<{
         id: string;
         name: string;
-        stock: number;
+        stock: Decimal | number;
         price: Decimal | number;
         saleItems: Array<{
-            quantity: number;
+            quantity: Decimal | number;
             price: Decimal | number;
         }>;
     }>,
     periodDays: number = 30
 ): ProductSalesMetric[] {
     return products.map(product => {
-        const totalSold = product.saleItems.reduce((sum, item) => sum + item.quantity, 0);
+        const stock = Number(product.stock);
+        const totalSold = product.saleItems.reduce((sum, item) => sum + Number(item.quantity), 0);
         const revenue = product.saleItems.reduce(
-            (sum, item) => sum + Number(item.price) * item.quantity,
+            (sum, item) => sum + Number(item.price) * Number(item.quantity),
             0
         );
         const avgDailySales = totalSold / periodDays;
         const daysUntilStockout = avgDailySales > 0
-            ? Math.floor(product.stock / avgDailySales)
+            ? Math.floor(stock / avgDailySales)
             : 999;
 
         return {
@@ -256,7 +258,7 @@ export function calculateProductMetrics(
             revenue,
             avgDailySales,
             daysUntilStockout,
-            currentStock: product.stock,
+            currentStock: stock,
         };
     });
 }

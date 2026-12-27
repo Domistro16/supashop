@@ -36,6 +36,8 @@ type POSProduct = {
   id: string;
   name: string;
   stock: number;
+  unitLabel: string;
+  allowDecimalQty: boolean;
   price: number;
   category: string;
   barcode?: string | null;
@@ -47,7 +49,7 @@ type POSProduct = {
 type CartItem = {
   product: POSProduct;
   unitMode: 'piece' | 'pack';
-  quantity: number; // number of pieces if piece mode, number of packs if pack mode
+  quantity: number; // base unit quantity (e.g. kg or pieces) if piece mode, number of packs if pack mode
   discountPercent: number;
 };
 
@@ -59,6 +61,11 @@ const formatNGN = (n: number) =>
     currency: 'NGN',
     maximumFractionDigits: 0,
   }).format(n);
+
+const formatQty = (n: number) => {
+  const rounded = Math.round(n * 1000) / 1000;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+};
 
 export default function PointOfSale() {
   const { currentShop } = useAuth();
@@ -123,6 +130,8 @@ export default function PointOfSale() {
         id: p.id,
         name: p.name,
         stock: Number(p.stock) || 0,
+        unitLabel: p.unitLabel || 'pcs',
+        allowDecimalQty: Boolean(p.allowDecimalQty) || ['kg', 'g', 'l', 'litre', 'litres', 'lb', 'ton'].includes(String(p.unitLabel || '').toLowerCase()),
         price: Number(p.price) || 0,
         category: p.category || 'Uncategorised',
         barcode: p.barcode || null,
@@ -186,10 +195,10 @@ export default function PointOfSale() {
     setCart((prev) => {
       const existing = prev.find((c) => c.product.id === product.id);
       if (existing) {
-        const nextQty = existing.quantity + qty;
-        const piecesNeeded = existing.unitMode === 'pack' ? nextQty * product.packSize : nextQty;
-        if (piecesNeeded > product.stock) {
-          toast.error(`Only ${product.stock} pieces available in stock`);
+        const nextQty = Math.round((existing.quantity + qty) * 1000) / 1000;
+        const needed = existing.unitMode === 'pack' ? nextQty * product.packSize : nextQty;
+        if (needed > product.stock + 0.0005) {
+          toast.error(`Only ${formatQty(product.stock)} ${product.unitLabel} available in stock`);
           return prev;
         }
         return prev.map((c) =>
@@ -198,8 +207,8 @@ export default function PointOfSale() {
       }
       const effectiveMode = mode === 'pack' && product.packSize > 1 && product.stock >= product.packSize ? 'pack' : 'piece';
       const maxUnits = effectiveMode === 'pack' ? Math.floor(product.stock / product.packSize) : product.stock;
-      const safeQty = Math.min(Math.max(1, qty), maxUnits);
-      return [...prev, { product, unitMode: effectiveMode, quantity: safeQty, discountPercent }];
+      const defaultQty = Math.min(qty, maxUnits);
+      return [...prev, { product, unitMode: effectiveMode, quantity: Math.max(0.01, defaultQty), discountPercent }];
     });
   };
 
@@ -208,16 +217,33 @@ export default function PointOfSale() {
       prev
         .map((item) => {
           if (item.product.id !== productId) return item;
-          const nextQty = item.quantity + delta;
+          const nextQty = Math.round((item.quantity + delta) * 1000) / 1000;
           if (nextQty <= 0) return null;
-          const pieces = item.unitMode === 'pack' ? nextQty * item.product.packSize : nextQty;
-          if (pieces > item.product.stock) {
-            toast.error(`Only ${item.product.stock} pieces in stock`);
+          const needed = item.unitMode === 'pack' ? nextQty * item.product.packSize : nextQty;
+          if (needed > item.product.stock + 0.0005) {
+            toast.error(`Only ${formatQty(item.product.stock)} ${item.product.unitLabel} in stock`);
             return item;
           }
           return { ...item, quantity: nextQty };
         })
         .filter(Boolean) as CartItem[]
+    );
+  };
+
+  const setCartQtyExact = (productId: string, rawVal: string) => {
+    const parsed = Number(rawVal);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.product.id !== productId) return item;
+        const nextQty = item.unitMode === 'pack' ? Math.floor(parsed) : Math.round(parsed * 1000) / 1000;
+        const needed = item.unitMode === 'pack' ? nextQty * item.product.packSize : nextQty;
+        if (needed > item.product.stock + 0.0005) {
+          toast.error(`Max available is ${formatQty(item.product.stock)} ${item.product.unitLabel}`);
+          return item;
+        }
+        return { ...item, quantity: nextQty };
+      })
     );
   };
 
@@ -716,10 +742,10 @@ export default function PointOfSale() {
                   >
                     {inCart && (
                       <span className="absolute top-2 right-2 rounded-full bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5">
-                        {inCart.quantity} {inCart.unitMode === 'pack' ? inCart.product.packName || 'pk' : ''}
+                        {formatQty(inCart.quantity)} {inCart.unitMode === 'pack' ? inCart.product.packName || 'pk' : inCart.product.unitLabel}
                       </span>
                     )}
-                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate pr-8">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate pr-12">
                       {product.category}
                     </p>
                     <p className="font-semibold text-sm text-gray-900 dark:text-white line-clamp-2 mt-0.5 min-h-[2.5rem]">
@@ -729,10 +755,11 @@ export default function PointOfSale() {
                       <div>
                         <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
                           {formatNGN(product.price)}
+                          <span className="text-[11px] font-normal text-gray-500"> / {product.unitLabel}</span>
                         </p>
                         {product.packSize > 1 && (
                           <p className="text-[10px] text-gray-500 dark:text-gray-400">
-                            {product.packName || 'Pack'} ({product.packSize}):{' '}
+                            {product.packName || 'Pack'} ({product.packSize} {product.unitLabel}):{' '}
                             {formatNGN(product.packPrice ?? product.price * product.packSize)}
                           </p>
                         )}
@@ -744,7 +771,7 @@ export default function PointOfSale() {
                             : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
                         }`}
                       >
-                        {product.stock} left
+                        {formatQty(product.stock)} {product.unitLabel}
                       </span>
                     </div>
                   </button>
@@ -782,7 +809,9 @@ export default function PointOfSale() {
               </div>
             ) : (
               <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
-                {cart.map((item) => (
+                {cart.map((item) => {
+                  const step = item.unitMode === 'pack' ? 1 : item.product.allowDecimalQty ? 0.5 : 1;
+                  return (
                   <div
                     key={item.product.id}
                     className="rounded-xl border border-gray-100 dark:border-gray-800 p-2.5 bg-gray-50/60 dark:bg-gray-800/30 space-y-2"
@@ -795,7 +824,7 @@ export default function PointOfSale() {
                         <p className="text-xs text-gray-500">
                           {item.unitMode === 'pack'
                             ? `${formatNGN(item.product.packPrice ?? item.product.price * item.product.packSize)} / ${item.product.packName || 'pack'}`
-                            : `${formatNGN(item.product.price)} / pc`}
+                            : `${formatNGN(item.product.price)} / ${item.product.unitLabel}`}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -816,17 +845,25 @@ export default function PointOfSale() {
                       <div className="inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0.5">
                         <button
                           type="button"
-                          onClick={() => updateCartQty(item.product.id, -1)}
+                          onClick={() => updateCartQty(item.product.id, -step)}
                           className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="min-w-7 text-center text-xs font-semibold">
-                          {item.quantity}
+                        <input
+                          type="number"
+                          min="0.01"
+                          step={item.product.allowDecimalQty && item.unitMode === 'piece' ? '0.01' : '1'}
+                          value={item.quantity}
+                          onChange={(e) => setCartQtyExact(item.product.id, e.target.value)}
+                          className="w-16 text-center text-xs font-semibold bg-transparent focus:outline-none"
+                        />
+                        <span className="text-[11px] text-gray-400 pr-1">
+                          {item.unitMode === 'pack' ? item.product.packName || 'pk' : item.product.unitLabel}
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateCartQty(item.product.id, 1)}
+                          onClick={() => updateCartQty(item.product.id, step)}
                           className="p-1 hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
                         >
                           <Plus className="w-3.5 h-3.5" />
@@ -844,7 +881,7 @@ export default function PointOfSale() {
                                 : 'text-gray-500'
                             }`}
                           >
-                            Piece
+                            {item.product.unitLabel}
                           </button>
                           <button
                             type="button"
@@ -876,7 +913,8 @@ export default function PointOfSale() {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

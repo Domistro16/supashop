@@ -268,7 +268,7 @@ export async function buildDailyReconciliation(
     }
 
     for (const item of sale.saleItems) {
-      dailySold.set(item.productId, (dailySold.get(item.productId) || 0) + item.quantity);
+      dailySold.set(item.productId, (dailySold.get(item.productId) || 0) + Number(item.quantity));
       if (numeric(item.discountPercent) >= 20) highDiscountLines += 1;
     }
   }
@@ -376,11 +376,11 @@ export async function buildDailyReconciliation(
   const productById = new Map(products.map((product) => [product.id, product]));
   const suggestedIds = [
     ...[...dailySold.entries()].sort((left, right) => right[1] - left[1]).map(([id]) => id),
-    ...products.filter((product) => product.stock <= 10).map((product) => product.id),
+    ...products.filter((product) => Number(product.stock) <= 10).map((product) => product.id),
   ];
   const seen = new Set<string>();
   const suppliedCounts = new Map(
-    (options.stockCounts || []).map((count) => [count.productId, Math.max(0, Math.floor(numeric(count.actualStock)))])
+    (options.stockCounts || []).map((count) => [count.productId, Math.max(0, Math.round(numeric(count.actualStock) * 1000) / 1000)])
   );
   const inventoryChecks: InventoryCheck[] = [];
   for (const id of suggestedIds) {
@@ -388,13 +388,14 @@ export async function buildDailyReconciliation(
     seen.add(id);
     const product = productById.get(id);
     if (!product) continue;
+    const systemStock = Number(product.stock);
     const actualStock = suppliedCounts.get(id);
-    const variance = actualStock === undefined ? undefined : actualStock - product.stock;
+    const variance = actualStock === undefined ? undefined : Math.round((actualStock - systemStock) * 1000) / 1000;
     inventoryChecks.push({
       productId: product.id,
       name: product.name,
-      systemStock: product.stock,
-      todaySold: dailySold.get(product.id) || 0,
+      systemStock,
+      todaySold: Math.round((dailySold.get(product.id) || 0) * 1000) / 1000,
       actualStock,
       variance,
     });
@@ -402,14 +403,14 @@ export async function buildDailyReconciliation(
       flags.push({
         severity: 'danger',
         title: `Stock is short: ${product.name}`,
-        detail: `Physical count is ${Math.abs(variance)} unit${Math.abs(variance) === 1 ? '' : 's'} below system stock. Review unrecorded sales or shrinkage.`,
+        detail: `Physical count is ${Math.abs(variance)} below system stock. Review unrecorded sales, trimming loss, or spoilage.`,
       });
     }
     if (variance !== undefined && variance > 0) {
       flags.push({
         severity: 'warning',
         title: `Stock is over: ${product.name}`,
-        detail: `Physical count is ${variance} unit${variance === 1 ? '' : 's'} above system stock. Review receiving or count accuracy.`,
+        detail: `Physical count is ${variance} above system stock. Review receiving or scale accuracy.`,
       });
     }
   }

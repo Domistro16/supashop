@@ -26,7 +26,8 @@ export async function POST(request: NextRequest) {
     if (!sale) return NextResponse.json({ error: 'Sale not found' }, { status: 404 });
     for (const item of items) {
       const sold = sale.saleItems.find((line) => line.productId === item.productId);
-      if (!sold || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > sold.quantity) {
+      const reqQty = Math.round(Number(item.quantity) * 1000) / 1000;
+      if (!sold || !Number.isFinite(reqQty) || reqQty <= 0 || reqQty > Number(sold.quantity) + 0.0005) {
         return NextResponse.json({ error: 'A return quantity must not exceed the original sold quantity' }, { status: 400 });
       }
     }

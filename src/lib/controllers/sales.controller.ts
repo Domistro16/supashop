@@ -209,9 +209,9 @@ export async function createSale(req: AuthRequest, res: Response) {
         });
       }
 
-      if (product.stock < item.quantity) {
+      if (Number(product.stock) < item.quantity) {
         return res.status(400).json({
-          error: `Insufficient stock for product ${product.name}. Available: ${product.stock}, Requested: ${item.quantity}`,
+          error: `Insufficient stock for product ${product.name}. Available: ${Number(product.stock)}, Requested: ${item.quantity}`,
         });
       }
     }
@@ -303,17 +303,17 @@ export async function createSale(req: AuthRequest, res: Response) {
           where: { id: item.productId },
         });
 
-        if (product && product.stock <= 10) {
+        if (product && Number(product.stock) <= 10) {
           await createNotification(
             req.shopId,
             req.user.id,
             'low_stock',
             'Low Stock Alert',
-            `Product "${product.name}" is running low on stock after recent sale. Current quantity: ${product.stock} units.`,
+            `Product "${product.name}" is running low on stock after recent sale. Current quantity: ${Number(product.stock)} ${product.unitLabel || 'units'}.`,
             {
               productId: product.id,
               productName: product.name,
-              stock: product.stock,
+              stock: Number(product.stock),
               saleId: sale.id,
             }
           );

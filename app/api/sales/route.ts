@@ -343,14 +343,14 @@ export async function POST(request: NextRequest) {
         where: { id: item.productId },
       });
 
-      if (product && product.stock <= 10) {
+      if (product && Number(product.stock) <= 10) {
         await prisma.notification.create({
           data: {
             shopId,
             userId: authResult.user.id,
             type: 'low_stock',
             title: 'Low Stock Alert',
-            message: `Product "${product.name}" is running low on stock after recent sale. Current quantity: ${product.stock} units.`,
+            message: `Product "${product.name}" is running low on stock after recent sale. Current quantity: ${Number(product.stock)} ${product.unitLabel || 'units'}.`,
             data: {
               productId: product.id,
               productName: product.name,

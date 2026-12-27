@@ -25,10 +25,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         const original = saleReturn.sale.saleItems.find((line) => line.productId === item.productId)!;
         const perPiece = original.unitMode === 'pack' && original.packPrice && original.packSize
           ? Number(original.packPrice) / original.packSize : Number(original.price);
-        refundTotal += perPiece * item.quantity * (1 - Number(original.discountPercent || 0) / 100);
+        const qty = Number(item.quantity);
+        refundTotal += perPiece * qty * (1 - Number(original.discountPercent || 0) / 100);
         if (item.restockable) {
-          await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } });
-          await recordStockMovement(tx, { shopId, productId: item.productId, quantityDelta: item.quantity, movementType: 'return', referenceType: 'sale_return', referenceId: saleReturn.id, createdById: auth.user!.id, notes: saleReturn.reason });
+          await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: qty } } });
+          await recordStockMovement(tx, { shopId, productId: item.productId, quantityDelta: qty, movementType: 'return', referenceType: 'sale_return', referenceId: saleReturn.id, createdById: auth.user!.id, notes: saleReturn.reason });
         }
       }
       return tx.saleReturn.update({ where: { id }, data: { status: 'approved', approvedBy: auth.user!.id, approvedAt: new Date(), refundTotal: Math.round(refundTotal * 100) / 100 }, include: { items: true } });

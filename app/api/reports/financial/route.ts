@@ -152,9 +152,10 @@ export async function GET(request: NextRequest) {
       let saleDiscount = 0;
 
       for (const item of sale.saleItems) {
+        const qty = Number(item.quantity);
         const unitCost = Number(item.costPrice) > 0 ? Number(item.costPrice) : Number(item.product?.costPrice || 0);
-        const lineCogs = item.quantity * unitCost;
-        const rawLine = item.quantity * Number(item.price);
+        const lineCogs = qty * unitCost;
+        const rawLine = qty * Number(item.price);
         const discPct = Number(item.discountPercent || 0);
         const lineDiscount = rawLine * (discPct / 100);
         const lineRev = rawLine - lineDiscount;
@@ -178,7 +179,7 @@ export async function GET(request: NextRequest) {
           profit: 0,
           missingCost: false,
         };
-        prevProd.units += item.quantity;
+        prevProd.units += qty;
         prevProd.revenue += lineRev;
         prevProd.cogs += lineCogs;
         prevProd.profit += lineRev - lineCogs;
@@ -186,7 +187,7 @@ export async function GET(request: NextRequest) {
         productMap.set(prodId, prevProd);
 
         const prevCat = categoryMap.get(catName) || { category: catName, units: 0, revenue: 0, profit: 0 };
-        prevCat.units += item.quantity;
+        prevCat.units += qty;
         prevCat.revenue += lineRev;
         prevCat.profit += lineRev - lineCogs;
         categoryMap.set(catName, prevCat);

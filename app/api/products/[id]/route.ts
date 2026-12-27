@@ -99,16 +99,23 @@ export async function PUT(
     let normalizedStock: number | undefined = undefined;
     if (stock !== undefined) {
       const n = Number(stock);
-      if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
-        return NextResponse.json({ error: 'Stock must be a whole number of pieces, zero or more' }, { status: 400 });
+      if (!Number.isFinite(n) || n < 0) {
+        return NextResponse.json({ error: 'Stock must be zero or a positive quantity' }, { status: 400 });
       }
-      normalizedStock = n;
+      normalizedStock = Math.round(n * 1000) / 1000;
     }
+    let normalizedUnitLabel: string | undefined = undefined;
+    if ((body as any).unitLabel !== undefined) {
+      const u = typeof (body as any).unitLabel === 'string' ? (body as any).unitLabel.trim().slice(0, 24) : '';
+      if (u) normalizedUnitLabel = u;
+    }
+    const normalizedAllowDecimal: boolean | undefined =
+      (body as any).allowDecimalQty !== undefined ? Boolean((body as any).allowDecimalQty) : undefined;
     let normalizedPrice: number | undefined = undefined;
     if (price !== undefined) {
       const n = Number(price);
       if (!Number.isFinite(n) || n <= 0) {
-        return NextResponse.json({ error: 'Retail price must be a positive amount' }, { status: 400 });
+        return NextResponse.json({ error: 'Selling price must be a positive amount' }, { status: 400 });
       }
       normalizedPrice = n;
     }
@@ -119,7 +126,7 @@ export async function PUT(
         return NextResponse.json({ error: 'Wholesale pack price must be a positive amount' }, { status: 400 });
       }
       if (normalizedPackPrice != null && (normalizedPackSize ?? product.packSize) <= 1) {
-        return NextResponse.json({ error: 'Set pieces per pack before setting a wholesale pack price' }, { status: 400 });
+        return NextResponse.json({ error: 'Set units per pack before setting a wholesale pack price' }, { status: 400 });
       }
     }
 
@@ -133,6 +140,8 @@ export async function PUT(
       data: {
         ...(normalizedName !== undefined && { name: normalizedName }),
         ...(normalizedStock !== undefined && { stock: normalizedStock }),
+        ...(normalizedUnitLabel !== undefined && { unitLabel: normalizedUnitLabel }),
+        ...(normalizedAllowDecimal !== undefined && { allowDecimalQty: normalizedAllowDecimal }),
         ...(normalizedPrice !== undefined && { price: normalizedPrice }),
         ...(categoryName !== undefined && { categoryName }),
         ...(supplierId !== undefined && { supplierId }),

@@ -269,17 +269,17 @@ export async function syncOfflineSales(req: AuthRequest, res: Response) {
                             where: { id: item.productId },
                         });
 
-                        if (product && product.stock <= 10) {
+                        if (product && Number(product.stock) <= 10) {
                             await createNotification(
                                 req.shopId,
                                 req.user.id,
                                 'low_stock',
                                 'Low Stock Alert',
-                                `Product "${product.name}" is running low after offline sync. Current: ${product.stock} units.`,
+                                `Product "${product.name}" is running low after offline sync. Current: ${Number(product.stock)} ${product.unitLabel || 'units'}.`,
                                 {
                                     productId: product.id,
                                     productName: product.name,
-                                    stock: product.stock,
+                                    stock: Number(product.stock),
                                     saleId: result.id,
                                 }
                             );

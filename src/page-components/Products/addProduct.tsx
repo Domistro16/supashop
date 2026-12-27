@@ -43,54 +43,60 @@ import {
 } from "@/components/ui/select";
 
 const UNIT_MULTIPLIERS = [
-  { label: "Pieces", value: "pieces", multiplier: 1 },
-  { label: "By 6s", value: "by6", multiplier: 6 },
-  { label: "By 12s", value: "by12", multiplier: 12 },
-  { label: "By 24s", value: "by24", multiplier: 24 },
-  { label: "Crates (30)", value: "crates30", multiplier: 30 },
-  { label: "Cartons (50)", value: "cartons50", multiplier: 50 },
-  { label: "Dozens", value: "dozens", multiplier: 12 },
+  { label: "Kilograms (kg)", value: "kg", multiplier: 1, unitLabel: "kg", decimal: true },
+  { label: "Pieces (pcs)", value: "pieces", multiplier: 1, unitLabel: "pcs", decimal: false },
+  { label: "Cartons", value: "carton", multiplier: 1, unitLabel: "carton", decimal: false },
+  { label: "Bags", value: "bag", multiplier: 1, unitLabel: "bag", decimal: false },
+  { label: "Litres (L)", value: "litre", multiplier: 1, unitLabel: "L", decimal: true },
+  { label: "By 6s (pcs)", value: "by6", multiplier: 6, unitLabel: "pcs", decimal: false },
+  { label: "By 12s (pcs)", value: "by12", multiplier: 12, unitLabel: "pcs", decimal: false },
+  { label: "By 24s (pcs)", value: "by24", multiplier: 24, unitLabel: "pcs", decimal: false },
+  { label: "Crates (30 pcs)", value: "crates30", multiplier: 30, unitLabel: "pcs", decimal: false },
 ];
 
 interface QuantityInputProps {
   value: number;
   onChange: (value: number) => void;
+  unitValue?: string;
+  onUnitLabelChange?: (unitLabel: string, allowDecimal: boolean) => void;
 }
 
-export function QuantityInput({ value, onChange }: QuantityInputProps) {
+export function QuantityInput({ value, onChange, unitValue, onUnitLabelChange }: QuantityInputProps) {
   const [inputValue, setInputValue] = useState<string>(value?.toString() || "0");
-  const [selectedUnit, setSelectedUnit] = useState<string>("pieces");
+  const [selectedUnit, setSelectedUnit] = useState<string>(unitValue || "kg");
 
-  // Sync with prop changes if value changes externally (e.g. form reset)
+  const activeUnit = UNIT_MULTIPLIERS.find((u) => u.value === selectedUnit) || UNIT_MULTIPLIERS[0];
+
   useEffect(() => {
-    if (selectedUnit === 'pieces') {
+    if (activeUnit.multiplier === 1) {
       setInputValue(value?.toString() || "0");
     }
-  }, [value, selectedUnit]);
-
-  const currentMultiplier = UNIT_MULTIPLIERS.find(
-    (u) => u.value === selectedUnit
-  )?.multiplier || 1;
+  }, [value, activeUnit.multiplier]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setInputValue(val);
 
-    const num = parseInt(val) || 0;
-    const totalStock = num * currentMultiplier;
-    onChange(Math.max(0, totalStock));
+    const num = parseFloat(val);
+    const safeNum = Number.isFinite(num) ? Math.max(0, num) : 0;
+    const totalStock = Math.round(safeNum * activeUnit.multiplier * 1000) / 1000;
+    onChange(totalStock);
   };
 
   const handleUnitChange = (unit: string) => {
     setSelectedUnit(unit);
-    const newMultiplier = UNIT_MULTIPLIERS.find((u) => u.value === unit)?.multiplier || 1;
-    const num = parseInt(inputValue) || 0;
-    const totalStock = num * newMultiplier;
-    onChange(Math.max(0, totalStock));
+    const chosen = UNIT_MULTIPLIERS.find((u) => u.value === unit) || UNIT_MULTIPLIERS[0];
+    if (onUnitLabelChange) {
+      onUnitLabelChange(chosen.unitLabel, chosen.decimal);
+    }
+    const num = parseFloat(inputValue);
+    const safeNum = Number.isFinite(num) ? Math.max(0, num) : 0;
+    const totalStock = Math.round(safeNum * chosen.multiplier * 1000) / 1000;
+    onChange(totalStock);
   };
 
-  const displayQuantity = parseInt(inputValue) || 0;
-  const totalStock = displayQuantity * currentMultiplier;
+  const displayQuantity = parseFloat(inputValue) || 0;
+  const totalStock = Math.round(displayQuantity * activeUnit.multiplier * 1000) / 1000;
 
   return (
     <div className="space-y-3">
@@ -99,9 +105,10 @@ export function QuantityInput({ value, onChange }: QuantityInputProps) {
           <Input
             type="number"
             min="0"
+            step={activeUnit.decimal ? "0.01" : "1"}
             value={inputValue}
             onChange={handleInputChange}
-            placeholder="Enter quantity"
+            placeholder={activeUnit.decimal ? "e.g. 125.5" : "Enter quantity"}
             className="w-full"
           />
         </div>
@@ -120,9 +127,9 @@ export function QuantityInput({ value, onChange }: QuantityInputProps) {
           </Select>
         </div>
       </div>
-      {selectedUnit !== "pieces" && totalStock > 0 && (
+      {activeUnit.multiplier > 1 && totalStock > 0 && (
         <div className="text-sm text-gray-600 dark:text-gray-400">
-          {displayQuantity} × {currentMultiplier} = <span className="font-semibold text-blue-600 dark:text-blue-400">{totalStock} pieces</span>
+          {displayQuantity} × {activeUnit.multiplier} = <span className="font-semibold text-blue-600 dark:text-blue-400">{totalStock} {activeUnit.unitLabel}</span>
         </div>
       )}
     </div>
@@ -136,9 +143,11 @@ const formSchema = z.object({
   category: z.string().min(2, {
     error: "Category name must be at least 2 characters.",
   }),
-  stock: z.number().int().min(0, {
+  stock: z.number().min(0, {
     error: "Stock must be at least 0",
   }),
+  unit_label: z.string().default("kg"),
+  allow_decimal: z.boolean().default(true),
   price: z.string().min(2, {
     error: "Price must be at least 2 characters.",
   }),
@@ -170,6 +179,8 @@ export default function AddProducts() {
       product_name: "",
       category: "",
       stock: 0,
+      unit_label: "kg",
+      allow_decimal: true,
       price: "",
       cost_price: "",
       barcode: "",
@@ -193,6 +204,8 @@ export default function AddProducts() {
         values.pack_size || 1,
         values.pack_name?.trim() || null,
         values.pack_price ? parseFloat(values.pack_price) : null,
+        values.unit_label || "kg",
+        values.allow_decimal ?? true,
       );
 
       if (response) {
@@ -210,7 +223,7 @@ export default function AddProducts() {
 
         // Show low stock warning if stock is 10 or below
         if (values.stock <= 10) {
-          toast.error(`Warning: "${values.product_name}" has low stock (${values.stock} units)`, {
+          toast.error(`Warning: "${values.product_name}" has low stock (${values.stock} ${values.unit_label || "units"})`, {
             duration: 5000,
           });
         }
@@ -237,6 +250,8 @@ export default function AddProducts() {
         name: pendingFormValues.product_name,
         categoryName: pendingFormValues.category,
         stock: pendingFormValues.stock,
+        unitLabel: pendingFormValues.unit_label || "kg",
+        allowDecimalQty: pendingFormValues.allow_decimal ?? true,
         price: parseFloat(pendingFormValues.price),
         costPrice: pendingFormValues.cost_price ? parseFloat(pendingFormValues.cost_price) : undefined,
         supplierId: selectedSupplier?.id,
@@ -449,15 +464,19 @@ export default function AddProducts() {
               name="stock"
               render={({ field }) => (
                 <FormItem className="flex-1">
-                  <FormLabel>Stock Quantity</FormLabel>
+                  <FormLabel>Opening Stock &amp; Unit of Measure</FormLabel>
                   <FormControl>
                     <QuantityInput
                       value={field.value ?? 0}
                       onChange={field.onChange}
+                      onUnitLabelChange={(unitLabel, allowDecimal) => {
+                        form.setValue("unit_label", unitLabel);
+                        form.setValue("allow_decimal", allowDecimal);
+                      }}
                     />
                   </FormControl>
                   <FormDescription>
-                    Enter quantity and select unit (e.g., "10 By 12s" = 120 pieces total stock).
+                    Choose Kilograms (kg) for meat/bulk weight (decimals like 125.5 kg supported), or Pieces/Cartons.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
