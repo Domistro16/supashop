@@ -116,8 +116,8 @@ export default function SignUpForm() {
   };
 
   return (
-    <div className="flex flex-col flex-1 w-full overflow-y-auto lg:w-1/2">
-      <div className="flex flex-col justify-center flex-1 w-full max-w-md mx-auto mt-6 mb-6 px-4">
+    <div className="w-full">
+      <div className="w-full">
 
         {/* Step indicator */}
         <div className="flex items-center justify-between mb-8">
