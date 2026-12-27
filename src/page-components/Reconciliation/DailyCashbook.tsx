@@ -145,10 +145,13 @@ export default function DailyCashbook() {
     }
   }, [authHeaders]);
 
+  const resolvedShopId = currentShop?.id || (typeof window !== 'undefined' ? localStorage.getItem('current_shop_id') || '' : '');
+
   useEffect(() => {
+    if (!resolvedShopId) return;
     fetchReconciliation({ includeInputs: false, targetDate: date });
     fetchHistory();
-  }, [date, currentShop?.id]);
+  }, [date, resolvedShopId]);
 
   const handleSaveClose = async () => {
     if (countedCash === '') {
