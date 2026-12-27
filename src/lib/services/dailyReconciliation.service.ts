@@ -92,8 +92,12 @@ function fallbackSummary(metrics: DailyReconciliation['metrics'], flags: Reconci
 }
 
 async function aiNarrative(date: string, metrics: DailyReconciliation['metrics'], flags: ReconciliationFlag[]) {
+  const fallback = {
+    summary: fallbackSummary(metrics, flags),
+    actionItems: flags.slice(0, 3).map((flag) => flag.detail),
+  };
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return { summary: fallbackSummary(metrics, flags), actionItems: flags.slice(0, 3).map((flag) => flag.detail) };
+  if (!apiKey) return fallback;
   const prompt = `You are SupaShop's daily reconciliation assistant. Summarize only the verified figures below. Do not claim a sale is unrecorded unless the supplied physical stock variance supports it. Give 2 concise sentences and 2-4 practical action items. Return only JSON: {"summary":"...","actionItems":["..."]}.
 
 Date: ${date}
@@ -102,18 +106,22 @@ Flags: ${JSON.stringify(flags)}
 `;
   try {
     const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: GEMINI_MODEL });
-    const response = (await model.generateContent(prompt)).response.text().replace(/```json|```/gi, '').trim();
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('AI reconciliation summary timed out')), 4000)
+    );
+    const result = await Promise.race([model.generateContent(prompt), timeout]);
+    const response = result.response.text().replace(/```json|```/gi, '').trim();
     const match = response.match(/\{[\s\S]*\}/);
     if (!match) throw new Error('No JSON response');
     const parsed = JSON.parse(match[0]) as { summary?: unknown; actionItems?: unknown };
-    const summary = typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : fallbackSummary(metrics, flags);
+    const summary = typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : fallback.summary;
     const actionItems = Array.isArray(parsed.actionItems)
       ? parsed.actionItems.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 4)
-      : flags.slice(0, 3).map((flag) => flag.detail);
+      : fallback.actionItems;
     return { summary, actionItems };
   } catch (error) {
     console.error('Daily reconciliation AI summary failed:', error);
-    return { summary: fallbackSummary(metrics, flags), actionItems: flags.slice(0, 3).map((flag) => flag.detail) };
+    return fallback;
   }
 }
 
@@ -133,11 +141,13 @@ export async function buildDailyReconciliation(
     openingFloat?: number;
     countedCash?: number;
     stockCounts?: Array<{ productId: string; actualStock: number }>;
+    includeAi?: boolean;
   }
 ): Promise<DailyReconciliation> {
   const { start, end, key } = dateBounds(options.date);
+  const explicitStockIds = (options.stockCounts || []).map((c) => c.productId);
 
-  const [todaySales, todayInstallments, expenses, products, savedRecord] = await Promise.all([
+  const [todaySales, todayInstallments, expenses, lowStockProducts, savedRecord] = await Promise.all([
     prisma.sale.findMany({
       where: { shopId, createdAt: { gte: start, lt: end } },
       orderBy: { createdAt: 'asc' },
@@ -154,7 +164,14 @@ export async function buildDailyReconciliation(
         createdAt: true,
         customer: { select: { name: true } },
         installments: { select: { id: true } },
-        saleItems: { select: { quantity: true, discountPercent: true, productId: true, product: { select: { name: true } } } },
+        saleItems: {
+          select: {
+            quantity: true,
+            discountPercent: true,
+            productId: true,
+            product: { select: { id: true, name: true, stock: true } },
+          },
+        },
       },
     }),
     prisma.installment.findMany({
@@ -196,12 +213,28 @@ export async function buildDailyReconciliation(
         paidByUser: { select: { name: true } },
       },
     }),
-    prisma.product.findMany({ where: { shopId }, select: { id: true, name: true, stock: true }, orderBy: { stock: 'asc' } }),
+    prisma.product.findMany({
+      where: {
+        shopId,
+        OR: [
+          { stock: { lte: 10 } },
+          ...(explicitStockIds.length > 0 ? [{ id: { in: explicitStockIds } }] : []),
+        ],
+      },
+      select: { id: true, name: true, stock: true },
+      orderBy: { stock: 'asc' },
+      take: 25,
+    }),
     prisma.dailyReconciliationRecord.findUnique({
       where: { shopId_reconciliationDate: { shopId, reconciliationDate: key } },
       include: { closedBy: { select: { name: true } } },
     }).catch(() => null),
   ]);
+
+  const products = [
+    ...lowStockProducts,
+    ...todaySales.flatMap((s) => s.saleItems.map((si) => si.product)),
+  ];
 
   const receipts: Record<PaymentMethod, number> = { cash: 0, bank_transfer: 0, card: 0 };
   const dailySold = new Map<string, number>();
@@ -434,7 +467,12 @@ export async function buildDailyReconciliation(
     bankProofsMissing,
   };
 
-  const narrative = await aiNarrative(key, metrics, flags);
+  const narrative = options.includeAi
+    ? await aiNarrative(key, metrics, flags)
+    : {
+        summary: fallbackSummary(metrics, flags),
+        actionItems: flags.slice(0, 3).map((flag) => flag.detail),
+      };
   return {
     date: key,
     savedClose: savedRecord

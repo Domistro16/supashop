@@ -133,130 +133,149 @@ export default function CustomerList({ onSelectCustomer, compact = false }: Cust
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                     Contact
                   </th>
-                  {!compact && (
-                    <>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Loyalty
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Total Spent
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Visits
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Last Visit
-                      </th>
-                    </>
-                  )}
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white dark:bg-white/[0.03] divide-y divide-gray-200 dark:divide-gray-800">
-                {customers.map((customer) => (
-                  <tr
-                    key={customer.id}
-                    className={onSelectCustomer ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800' : ''}
-                    onClick={() => onSelectCustomer?.(customer)}
-                  >
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center">
-                        <div className="flex-shrink-0 h-10 w-10">
-                          <div className="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900 flex items-center justify-center">
-                            <span className="text-blue-600 dark:text-blue-300 font-medium">
-                              {customer.name.charAt(0).toUpperCase()}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="ml-4">
-                          <div className="text-sm font-medium text-gray-900 dark:text-white/90">{customer.name}</div>
-                          {customer.tags.length > 0 && (
-                            <div className="flex gap-1 mt-1">
-                              {customer.tags.slice(0, 2).map((tag, idx) => (
-                                <span
-                                  key={idx}
-                                  className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded"
-                                >
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 dark:text-white/90">{customer.phone || '-'}</div>
-                      <div className="text-sm text-gray-500 dark:text-gray-400">{customer.email || '-'}</div>
-                    </td>
                     {!compact && (
                       <>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          {customer.loyaltyPoint && (
-                            <div>
-                              <span
-                                className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getTierBadgeColor(
-                                  customer.loyaltyPoint.tier
-                                )}`}
-                              >
-                                {customer.loyaltyPoint.tier.toUpperCase()}
-                              </span>
-                              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                {customer.loyaltyPoint.points} pts
-                              </div>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white/90">
-                          {formatCurrency(customer.totalSpent)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white/90">
-                          {customer.visitCount}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                          {customer.lastVisit ? formatTimeAgo(customer.lastVisit) : 'Never'}
-                        </td>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          Account Status
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          Total Purchased
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          Orders
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          Last Activity
+                        </th>
                       </>
                     )}
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/customers/${customer.id}`);
-                          }}
-                          className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300"
-                        >
-                          View
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/customers/${customer.id}/edit`);
-                          }}
-                          className="text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDelete(customer.id);
-                          }}
-                          className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
+                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      Actions
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="bg-white dark:bg-white/[0.03] divide-y divide-gray-200 dark:divide-gray-800">
+                  {customers.map((customer) => {
+                    const balance = Number((customer as any).outstandingBalance || 0);
+                    const unpaidCount = Number((customer as any).unpaidOrdersCount || 0);
+                    return (
+                      <tr
+                        key={customer.id}
+                        className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
+                        onClick={() =>
+                          onSelectCustomer
+                            ? onSelectCustomer(customer)
+                            : navigate(`/customers/${customer.id}`)
+                        }
+                      >
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center">
+                            <div className="flex-shrink-0 h-10 w-10">
+                              <div className="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900 flex items-center justify-center">
+                                <span className="text-blue-600 dark:text-blue-300 font-medium">
+                                  {customer.name.charAt(0).toUpperCase()}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="ml-4">
+                              <div className="text-sm font-medium text-gray-900 dark:text-white/90">{customer.name}</div>
+                              {customer.tags.length > 0 && (
+                                <div className="flex gap-1 mt-1">
+                                  {customer.tags.slice(0, 2).map((tag, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded"
+                                    >
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm text-gray-900 dark:text-white/90">{customer.phone || '-'}</div>
+                          <div className="text-sm text-gray-500 dark:text-gray-400">{customer.email || '-'}</div>
+                        </td>
+                        {!compact && (
+                          <>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              {balance > 0.01 ? (
+                                <div>
+                                  <span className="inline-flex px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/25">
+                                    Owing {formatCurrency(balance)}
+                                  </span>
+                                  {unpaidCount > 0 && (
+                                    <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                                      {unpaidCount} unpaid invoice{unpaidCount === 1 ? '' : 's'}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="inline-flex px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/25">
+                                  All Clear
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white/90">
+                              {formatCurrency(customer.totalSpent)}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white/90">
+                              {customer._count?.sales ?? customer.visitCount}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                              {customer.lastVisit ? formatTimeAgo(customer.lastVisit) : 'Never'}
+                            </td>
+                          </>
+                        )}
+                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                          <div className="flex justify-end gap-2.5">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/customers/${customer.id}`);
+                              }}
+                              className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 font-semibold"
+                            >
+                              Portfolio
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/customers/${customer.id}?tab=statement`);
+                              }}
+                              className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300"
+                            >
+                              Statement
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/customers/${customer.id}/edit`);
+                              }}
+                              className="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(customer.id);
+                              }}
+                              className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
       )}
     </div>
   );

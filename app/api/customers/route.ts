@@ -49,7 +49,44 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ customers });
+    const customerIds = customers.map((c) => c.id);
+    const unpaidGroups = customerIds.length
+      ? await prisma.sale.groupBy({
+          by: ['customerId'],
+          where: {
+            shopId,
+            customerId: { in: customerIds },
+            outstandingBalance: { gt: 0 },
+          },
+          _sum: { outstandingBalance: true },
+          _count: { id: true },
+        })
+      : [];
+
+    const debtByCustomer = new Map(
+      unpaidGroups
+        .filter((g) => g.customerId)
+        .map((g) => [
+          g.customerId as string,
+          {
+            outstandingBalance: Number(g._sum.outstandingBalance || 0),
+            unpaidOrdersCount: g._count.id,
+          },
+        ])
+    );
+
+    const enriched = customers.map((c) => {
+      const debt = debtByCustomer.get(c.id);
+      return {
+        ...c,
+        totalSpent: Number(c.totalSpent),
+        creditLimit: Number(c.creditLimit),
+        outstandingBalance: debt?.outstandingBalance || 0,
+        unpaidOrdersCount: debt?.unpaidOrdersCount || 0,
+      };
+    });
+
+    return NextResponse.json({ customers: enriched });
   } catch (error) {
     console.error('Get customers error:', error);
     return NextResponse.json({ error: 'Failed to fetch customers' }, { status: 500 });

@@ -63,7 +63,7 @@ function yesterdayISO() {
 }
 
 export default function DailyCashbook() {
-  const { currentShop } = useUser();
+  const { currentShop, loading: userLoading } = useUser();
   const [activeTab, setActiveTab] = useState<'today' | 'history'>('today');
   const [date, setDate] = useState(todayISO);
   const [openingFloat, setOpeningFloat] = useState<string>('');
@@ -88,11 +88,15 @@ export default function DailyCashbook() {
   }, [currentShop?.id]);
 
   const fetchReconciliation = useCallback(
-    async (opts?: { includeInputs?: boolean; targetDate?: string }) => {
+    async (opts?: { includeInputs?: boolean; targetDate?: string; includeHistory?: boolean }) => {
       setLoading(true);
       try {
         const targetDate = opts?.targetDate ?? date;
-        const payload: Record<string, any> = { date: targetDate };
+        const payload: Record<string, any> = {
+          date: targetDate,
+          includeHistory: Boolean(opts?.includeHistory),
+          includeAi: false,
+        };
 
         if (opts?.includeInputs) {
           if (openingFloat !== '') payload.openingFloat = Number(openingFloat);
@@ -112,6 +116,9 @@ export default function DailyCashbook() {
         if (!res.ok) throw new Error(data.error || 'Failed to load daily cashbook');
 
         setReport(data);
+        if (Array.isArray(data.history)) {
+          setHistory(data.history);
+        }
 
         if (!opts?.includeInputs) {
           if (data.savedClose) {
@@ -148,10 +155,12 @@ export default function DailyCashbook() {
   const resolvedShopId = currentShop?.id || (typeof window !== 'undefined' ? localStorage.getItem('current_shop_id') || '' : '');
 
   useEffect(() => {
-    if (!resolvedShopId) return;
-    fetchReconciliation({ includeInputs: false, targetDate: date });
-    fetchHistory();
-  }, [date, resolvedShopId]);
+    if (!resolvedShopId) {
+      if (!userLoading) setLoading(false);
+      return;
+    }
+    fetchReconciliation({ includeInputs: false, targetDate: date, includeHistory: true });
+  }, [date, resolvedShopId, userLoading]);
 
   const handleSaveClose = async () => {
     if (countedCash === '') {

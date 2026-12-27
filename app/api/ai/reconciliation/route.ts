@@ -37,8 +37,24 @@ export async function POST(request: NextRequest) {
       })
       : [];
 
-    const reconciliation = await buildDailyReconciliation(shopId, { date, openingFloat, countedCash, stockCounts });
-    return NextResponse.json(reconciliation);
+    const includeAi = Boolean(body.includeAi);
+    const includeHistory = Boolean(body.includeHistory);
+
+    const [reconciliation, history] = await Promise.all([
+      buildDailyReconciliation(shopId, { date, openingFloat, countedCash, stockCounts, includeAi }),
+      includeHistory
+        ? prisma.dailyReconciliationRecord.findMany({
+            where: { shopId },
+            orderBy: { reconciliationDate: 'desc' },
+            take: 60,
+            include: { closedBy: { select: { id: true, name: true } } },
+          }).catch(() => [])
+        : Promise.resolve(undefined),
+    ]);
+
+    return NextResponse.json(
+      includeHistory ? { ...reconciliation, history } : reconciliation
+    );
   } catch (error) {
     console.error('Daily reconciliation error:', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to prepare daily reconciliation' }, { status: 500 });
