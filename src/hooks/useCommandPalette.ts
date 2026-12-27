@@ -104,6 +104,15 @@ export function useCommandPalette(query: string) {
       keywords: ["reports", "pnl", "profit", "loss", "analytics", "spreadsheet", "export"],
     },
     {
+      id: "nav-bulk-import",
+      category: "Navigation",
+      title: "Import Books / Opening Data",
+      subtitle: "Bulk import opening kg stock, companies, debts & past orders",
+      icon: "📥",
+      path: "/dashboard/import",
+      keywords: ["import", "upload", "books", "opening", "seed", "bulk", "json", "migrate"],
+    },
+    {
       id: "nav-transactions",
       category: "Navigation",
       title: "Transactions & Receipts",

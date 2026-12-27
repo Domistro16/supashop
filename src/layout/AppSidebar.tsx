@@ -19,6 +19,7 @@ import {
   Award,
   Store,
   UserCog,
+  Upload,
 } from "lucide-react";
 
 type NavItem = {
@@ -116,6 +117,11 @@ const navSections: NavSection[] = [
         icon: <Building2 className="w-5 h-5" />,
         name: "Branches",
         path: "/dashboard/branches",
+      },
+      {
+        icon: <Upload className="w-5 h-5" />,
+        name: "Import Books / Data",
+        path: "/dashboard/import",
       },
     ],
   },
