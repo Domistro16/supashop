@@ -56,11 +56,12 @@ type Item = {
 
 // Payment options for record_sale
 type PaymentOptions = {
-  paymentType?: 'full' | 'installment';
+  paymentType?: 'full' | 'installment' | 'credit';
   paymentMethod?: 'cash' | 'bank_transfer' | 'card';
   bankName?: string;
   accountNumber?: string;
   amountPaid?: number;
+  creditDueDate?: string;
   notes?: string;
   installments?: Array<{
     amount: number;

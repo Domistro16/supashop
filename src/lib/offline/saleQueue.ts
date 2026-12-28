@@ -22,9 +22,10 @@ export interface QueuedSalePayload {
   items: QueuedSaleItem[];
   totalAmount: number;
   customerId?: string;
-  paymentType?: 'full' | 'installment';
+  paymentType?: 'full' | 'installment' | 'credit';
   paymentMethod?: 'cash' | 'bank_transfer' | 'card';
   amountPaid?: number;
+  creditDueDate?: string;
   notes?: string;
   installments?: Array<{
     amount: number;

@@ -148,11 +148,7 @@ export async function POST(request: NextRequest) {
     }
 
     const isCreditSale = paymentType === 'credit';
-    if (isCreditSale && !customerId) return NextResponse.json({ error: 'Credit sales require a named customer' }, { status: 400 });
-    const dueDate = isCreditSale
-      ? (creditDueDate ? new Date(creditDueDate) : new Date(Date.now() + (customer?.creditDueDays || 7) * 86_400_000))
-      : null;
-    if (dueDate && Number.isNaN(dueDate.getTime())) return NextResponse.json({ error: 'Enter a valid credit due date' }, { status: 400 });
+    if (isCreditSale && !customerId) return NextResponse.json({ error: 'Credit sales require a named customer / company' }, { status: 400 });
 
     // Calculate payment status and outstanding balance
     const installmentTotal = installments.reduce((sum: number, inst: any) => sum + Number(inst.amount), 0);
@@ -162,6 +158,12 @@ export async function POST(request: NextRequest) {
     if (Number(effectiveAmountPaid) > authoritativeTotal) return NextResponse.json({ error: 'Payment cannot exceed the sale total' }, { status: 400 });
     const outstandingBalance = Math.max(0, authoritativeTotal - effectiveAmountPaid);
     const paymentStatus = outstandingBalance > 0 ? 'pending' : 'completed';
+
+    const hasAgreedTimeline = isCreditSale || outstandingBalance > 0;
+    const dueDate = hasAgreedTimeline
+      ? (creditDueDate ? new Date(creditDueDate) : new Date(Date.now() + (customer?.creditDueDays || 7) * 86_400_000))
+      : null;
+    if (dueDate && Number.isNaN(dueDate.getTime())) return NextResponse.json({ error: 'Enter a valid agreed payment due date' }, { status: 400 });
 
     // Create sale and update stock in a transaction
     const sale = await prisma.$transaction(async (tx) => {

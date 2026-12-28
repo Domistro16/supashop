@@ -461,10 +461,18 @@ export default function Products({ products }: { products: Product[] }) {
             </Button>
             <Button
               variant="default"
-              className="text-white bg-blue-700 hover:bg-blue-800 flex-end py-2 md:py-2.5 text-[11px] md:text-[13px] h-8 md:h-9"
+              className="text-white bg-emerald-600 hover:bg-emerald-700 flex-end py-2 md:py-2.5 text-[11px] md:text-[13px] h-8 md:h-9"
+              onClick={() => (window.location.href = "/purchase-orders?new=1")}
+              title="Record a stock purchase from a supplier and add straight to inventory"
+            >
+              Buy <span className="hidden sm:inline">&nbsp;Stock</span> +
+            </Button>
+            <Button
+              variant="outline"
+              className="flex-end py-2 md:py-2.5 text-[11px] md:text-[13px] h-8 md:h-9"
               onClick={() => (window.location.href = "/products/add")}
             >
-              Add <span className="hidden sm:inline">Product</span> +
+              New <span className="hidden sm:inline">&nbsp;Product</span>
             </Button>
           </div>
         }

@@ -1,17 +1,18 @@
-import EcommerceMetrics from "../../components/ecommerce/EcommerceMetrics";
+'use client';
+
 import MonthlySalesChart from "../../components/ecommerce/MonthlySalesChart";
 import MonthlyTarget from "../../components/ecommerce/MonthlyTarget";
 import RecentOrders from "../../components/ecommerce/RecentOrders";
 import PageMeta from "../../components/common/PageMeta";
 import { Transaction } from "../Transaction/Columns";
 import AIInsightsDashboard from "../../components/ai/AIInsightsDashboard";
-import CustomerStats from "../../components/customers/CustomerStats";
 import { useDataRefresh } from "../../context/DataRefreshContext";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Button } from "../../components/ui/button";
 import { Link } from "@/lib/react-router-compat";
 import { formatCurrency } from "@/utils/formatters";
+import { waLink, debtReminderMessage } from "@/lib/utils/whatsapp";
 import {
   RefreshCw,
   ScanLine,
@@ -22,9 +23,16 @@ import {
   Wallet,
   CreditCard,
   Banknote,
-  AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ArrowRight,
+  Truck,
+  PackagePlus,
+  Scale,
+  Clock,
+  MessageCircle,
+  ClipboardList,
+  BellRing,
 } from "lucide-react";
 
 interface Product {
@@ -35,8 +43,51 @@ interface Product {
   price: number;
 }
 
+export interface CustomerDueAlert {
+  saleId: string;
+  orderId: string;
+  customerId: string | null;
+  customerName: string;
+  customerPhone: string | null;
+  totalAmount: number;
+  amountPaid: number;
+  outstandingBalance: number;
+  dueDate: string;
+  status: "overdue" | "due_today" | "due_soon" | "upcoming" | "no_date";
+  daysDelta: number | null;
+}
+
+export interface PurchaseDueAlert {
+  poId: string;
+  poNumber: string;
+  supplierId: string;
+  supplierName: string;
+  supplierPhone: string | null;
+  totalAmount: number;
+  amountPaid: number;
+  balanceOwed: number;
+  dueDate: string | null;
+  status: "overdue" | "due_today" | "due_soon" | "upcoming" | "no_date";
+  daysDelta: number | null;
+  itemsSummary: string;
+}
+
+export interface RecentPurchaseSummary {
+  id: string;
+  poNumber: string;
+  supplierName: string;
+  totalAmount: number;
+  amountPaid: number;
+  balanceOwed: number;
+  dueDate: string | null;
+  createdAt: string;
+  itemsSummary: string;
+}
+
 export interface DashboardStatsPayload {
   revenue: number;
+  todayBilled?: number;
+  todayCreditIssued?: number;
   profit: number;
   grossProfit?: number;
   expenses?: number;
@@ -59,6 +110,82 @@ export interface DashboardStatsPayload {
   debtorsCount?: number;
   pendingProofsCount?: number;
   pendingOnlineOrdersCount?: number;
+  todayPurchasesTotal?: number;
+  todayPurchasesCount?: number;
+  todayPurchasesKg?: number;
+  monthPurchasesTotal?: number;
+  unpaidPurchasesTotal?: number;
+  unpaidPurchasesCount?: number;
+  recentPurchases?: RecentPurchaseSummary[];
+  totalStockKg?: number;
+  lowStockCount?: number;
+  inventoryCostValue?: number;
+  dueAlerts?: {
+    customerAlerts: CustomerDueAlert[];
+    purchaseAlerts: PurchaseDueAlert[];
+    summary: {
+      overdueCustomersCount: number;
+      dueTodayCustomersCount: number;
+      dueSoonCustomersCount: number;
+      overduePurchasesCount: number;
+      dueTodayPurchasesCount: number;
+      dueSoonPurchasesCount: number;
+    };
+  };
+}
+
+const fmtQty = (n: number) => {
+  const rounded = Math.round(n * 1000) / 1000;
+  return Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(1).replace(/0+$/, "").replace(/\.$/, "");
+};
+
+const fmtShortDate = (iso: string | null) => {
+  if (!iso) return "No date";
+  return new Date(iso).toLocaleDateString("en-NG", {
+    day: "2-digit",
+    month: "short",
+  });
+};
+
+function UrgencyPill({
+  status,
+  daysDelta,
+  dueDate,
+}: {
+  status: string;
+  daysDelta: number | null;
+  dueDate: string | null;
+}) {
+  if (status === "overdue") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/25 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+        <AlertTriangle className="h-3 w-3" />
+        Overdue {Math.abs(daysDelta || 0)}d
+      </span>
+    );
+  }
+  if (status === "due_today") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/25 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+        <Clock className="h-3 w-3" />
+        Due Today
+      </span>
+    );
+  }
+  if (status === "due_soon") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-500/15 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+        Due in {daysDelta}d
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex rounded-full bg-gray-100 dark:bg-gray-800 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:text-gray-300">
+      {dueDate ? `Due ${fmtShortDate(dueDate)}` : "No date set"}
+    </span>
+  );
 }
 
 export default function Home({
@@ -105,8 +232,13 @@ export default function Home({
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
+  const todayLabel = now.toLocaleDateString("en-NG", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 
-  // Compute current-year monthly orders and cash revenue cleanly
   const { ordersPerMonth, revenuePerMonth, fallbackMonthRevenue } = useMemo(() => {
     const orders = Array(12).fill(0);
     const rev = Array(12).fill(0);
@@ -145,294 +277,535 @@ export default function Home({
   const channels = finalStats.channels || { cash: 0, bank_transfer: 0, card: 0 };
   const expectedTillCash = finalStats.expectedTillCash ?? channels.cash - (finalStats.cashExpenses || 0);
   const outstandingDebtors = finalStats.outstandingDebtors ?? 0;
+  const unpaidPurchasesTotal = finalStats.unpaidPurchasesTotal ?? 0;
+  const unpaidPurchasesCount = finalStats.unpaidPurchasesCount ?? 0;
   const pendingProofs = finalStats.pendingProofsCount ?? 0;
+
+  const alertSummary = finalStats.dueAlerts?.summary || {
+    overdueCustomersCount: 0,
+    dueTodayCustomersCount: 0,
+    dueSoonCustomersCount: 0,
+    overduePurchasesCount: 0,
+    dueTodayPurchasesCount: 0,
+    dueSoonPurchasesCount: 0,
+  };
+  const customerAlerts = finalStats.dueAlerts?.customerAlerts || [];
+  const purchaseAlerts = finalStats.dueAlerts?.purchaseAlerts || [];
+  const recentPurchases = finalStats.recentPurchases || [];
+
+  const totalUrgentAlerts =
+    alertSummary.overdueCustomersCount +
+    alertSummary.dueTodayCustomersCount +
+    alertSummary.overduePurchasesCount +
+    alertSummary.dueTodayPurchasesCount;
 
   return (
     <>
       <PageMeta
-        title="Supashop Dashboard"
-        description="Financial control center for your shop"
+        title={`${shop?.name || "Supashop"} · Executive Dashboard`}
+        description="Live sales, stock purchases, payment due alerts, and financial control center"
       />
 
-      {/* Header & Quick Actions */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-            {shop?.name ? `${shop.name} Overview` : "Shop Dashboard"}
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">
-            Live cashbook, sales channels, and financial pulse — no spreadsheets needed.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            variant="outline"
-            size="sm"
-            className="flex items-center gap-1.5 text-xs sm:text-sm"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-          <Link
-            href="/pos"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors"
-          >
-            <ScanLine className="w-4 h-4" />
-            New Sale (POS)
-          </Link>
-        </div>
-      </div>
-
-      {/* 1-Click Core Workflows Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-4">
-        <Link
-          href="/reconciliation"
-          className="group flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-3 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <BookOpenCheck className="w-4 h-4" />
+      <div className="space-y-6">
+        {/* Executive Header & Action Strip */}
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-gray-950 dark:text-white">
+                {shop?.name || "Shop"} Overview
+              </h1>
+              {totalUrgentAlerts > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/25 px-2.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  <BellRing className="h-3 w-3" />
+                  {totalUrgentAlerts} payment alert{totalUrgentAlerts === 1 ? "" : "s"} due
+                </span>
+              )}
             </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-gray-900 dark:text-white truncate">
-                Daily Cashbook
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                Close till & count cash
-              </p>
-            </div>
+            <p className="mt-0.5 text-xs sm:text-sm text-gray-500 dark:text-gray-400">
+              {todayLabel} · Live visibility into meat bought, stock on hand, sales, and who needs to pay.
+            </p>
           </div>
-          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0" />
-        </Link>
 
-        <Link
-          href="/bank-reconciliation"
-          className="group flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-3 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-              <Landmark className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-gray-900 dark:text-white truncate">
-                Bank Statement
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                Auto-match transfers
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0" />
-        </Link>
-
-        <Link
-          href="/reports/sales"
-          className="group flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-3 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-purple-50 dark:bg-purple-500/15 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-              <BarChart3 className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-gray-900 dark:text-white truncate">
-                P&amp;L &amp; Analytics
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                True profit &amp; CSV export
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0" />
-        </Link>
-
-        <Link
-          href="/dashboard/expenses"
-          className="group flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-3 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <TrendingDown className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-gray-900 dark:text-white truncate">
-                Log Expense
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                Cash or bank outflow
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-blue-600 shrink-0" />
-        </Link>
-      </div>
-
-      {/* Main KPI Row */}
-      <div className="mb-4">
-        <EcommerceMetrics
-          sales={finalStats.salesCount}
-          revenue={finalStats.revenue}
-          revenueChange={finalStats.revenueChange}
-          salesChange={finalStats.salesChange}
-          profit={finalStats.profit}
-          profitChange={finalStats.profitChange}
-          expenses={finalStats.expenses || 0}
-        />
-      </div>
-
-      {/* Today's Payment Channels & Actionable Financial Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 mb-4">
-        <div className="lg:col-span-7 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
-                Today&apos;s Money by Channel
-              </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Includes cash sales, transfer receipts, and debt collections received today
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/pos"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-brand-700 transition-colors"
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              Record Sale
+            </Link>
+            <Link
+              href="/purchase-orders?new=1"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors"
+            >
+              <PackagePlus className="w-3.5 h-3.5" />
+              Buy Stock
+            </Link>
+            <Link
+              href="/reports/daily"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-brand-600" />
+              BOD / EOD
+            </Link>
             <Link
               href="/reconciliation"
-              className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
             >
-              Reconcile Till →
+              <BookOpenCheck className="w-3.5 h-3.5 text-emerald-600" />
+              Cashbook
             </Link>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 p-3">
-              <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
-                <Banknote className="w-3.5 h-3.5" />
-                Cash In
-              </div>
-              <p className="mt-1 text-sm sm:text-base font-bold text-gray-900 dark:text-white">
-                {formatCurrency(channels.cash)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40 p-3">
-              <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 text-xs font-medium">
-                <Landmark className="w-3.5 h-3.5" />
-                Bank Transfer
-              </div>
-              <p className="mt-1 text-sm sm:text-base font-bold text-gray-900 dark:text-white">
-                {formatCurrency(channels.bank_transfer)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-purple-50/70 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/40 p-3">
-              <div className="flex items-center gap-1.5 text-purple-700 dark:text-purple-300 text-xs font-medium">
-                <CreditCard className="w-3.5 h-3.5" />
-                POS / Card
-              </div>
-              <p className="mt-1 text-sm sm:text-base font-bold text-gray-900 dark:text-white">
-                {formatCurrency(channels.card)}
-              </p>
-            </div>
-            <div className="rounded-lg bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700 p-3">
-              <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300 text-xs font-medium">
-                <Wallet className="w-3.5 h-3.5" />
-                Expected Till
-              </div>
-              <p className="mt-1 text-sm sm:text-base font-bold text-gray-900 dark:text-white">
-                {formatCurrency(expectedTillCash)}
-              </p>
-            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              className="h-8.5 rounded-xl gap-1.5 text-xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
           </div>
         </div>
 
-        <div className="lg:col-span-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-white/[0.03] p-4 flex flex-col justify-between">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-2.5">
-            Needs Attention
-          </h2>
-          <div className="space-y-2">
-            <Link
-              href="/sales?tab=verify"
-              className="flex items-center justify-between rounded-lg border border-gray-100 dark:border-gray-800 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
+        {/* Top 5 Executive KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {/* 1. Sold Today */}
+          <Link
+            href="/sales"
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs hover:border-brand-300 dark:hover:border-brand-700 transition"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-gray-500">
+              <span>Sold Today (Billed)</span>
+              <BarChart3 className="h-4 w-4 text-brand-500" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-gray-950 dark:text-white tabular-nums">
+              {formatCurrency(finalStats.todayBilled ?? finalStats.revenue)}
+            </p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {finalStats.salesCount} order{finalStats.salesCount === 1 ? "" : "s"} · Cash in{" "}
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(finalStats.revenue)}
+              </span>
+            </p>
+          </Link>
+
+          {/* 2. Bought Today (Stock Purchases) */}
+          <Link
+            href="/purchase-orders"
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-gray-500">
+              <span>Bought Today</span>
+              <Truck className="h-4 w-4 text-emerald-600" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-gray-950 dark:text-white tabular-nums">
+              {formatCurrency(finalStats.todayPurchasesTotal ?? 0)}
+            </p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {finalStats.todayPurchasesKg ? `${fmtQty(finalStats.todayPurchasesKg)} kg · ` : ""}
+              {finalStats.todayPurchasesCount || 0} batch{(finalStats.todayPurchasesCount || 0) === 1 ? "" : "es"} · Mo:{" "}
+              {formatCurrency(finalStats.monthPurchasesTotal ?? 0)}
+            </p>
+          </Link>
+
+          {/* 3. Customers Owe Us (Receivables) */}
+          <Link
+            href="/dashboard/debtors"
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-gray-500">
+              <span>Customers Owe Us</span>
+              <Wallet className="h-4 w-4 text-amber-500" />
+            </div>
+            <p
+              className={`mt-2 text-2xl font-bold tabular-nums ${
+                outstandingDebtors > 0
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-emerald-600 dark:text-emerald-400"
+              }`}
             >
-              <div className="flex items-center gap-2">
-                {pendingProofs > 0 ? (
-                  <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
-                <span className="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
-                  Transfer receipts to verify
-                </span>
+              {formatCurrency(outstandingDebtors)}
+            </p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {finalStats.debtorsCount || 0} unpaid ·{" "}
+              <span className={alertSummary.overdueCustomersCount > 0 ? "text-rose-600 font-semibold" : ""}>
+                {alertSummary.overdueCustomersCount} overdue
+              </span>
+            </p>
+          </Link>
+
+          {/* 4. We Owe Suppliers (Unpaid Purchases) */}
+          <Link
+            href="/purchase-orders?tab=unpaid"
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-gray-500">
+              <span>We Owe Suppliers</span>
+              <AlertTriangle className="h-4 w-4 text-rose-500" />
+            </div>
+            <p
+              className={`mt-2 text-2xl font-bold tabular-nums ${
+                unpaidPurchasesTotal > 0
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-emerald-600 dark:text-emerald-400"
+              }`}
+            >
+              {formatCurrency(unpaidPurchasesTotal)}
+            </p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {unpaidPurchasesCount} unpaid ·{" "}
+              <span className={alertSummary.overduePurchasesCount > 0 ? "text-rose-600 font-semibold" : ""}>
+                {alertSummary.overduePurchasesCount} overdue
+              </span>
+            </p>
+          </Link>
+
+          {/* 5. Cold-Room Stock on Hand */}
+          <Link
+            href="/products"
+            className="group rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-gray-500">
+              <span>Stock on Hand</span>
+              <Scale className="h-4 w-4 text-indigo-500" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-gray-950 dark:text-white tabular-nums">
+              {fmtQty(finalStats.totalStockKg ?? 0)} kg
+            </p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Val: {formatCurrency(finalStats.inventoryCostValue ?? 0)}
+              {(finalStats.lowStockCount || 0) > 0 && (
+                <span className="text-amber-600 font-medium"> · {finalStats.lowStockCount} low</span>
+              )}
+            </p>
+          </Link>
+        </div>
+
+        {/* LIVE PAYMENT DUE ALERTS (Customers Due to Pay Us  |  Our Unpaid Purchases Due) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Panel A: Customer Payment Due Alerts */}
+          <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-amber-500" />
+                  Customer Payment Alerts
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Agreed payment timelines from companies owing you
+                </p>
               </div>
-              <span
-                className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                  pendingProofs > 0
-                    ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-                    : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
-                }`}
+              <Link
+                href="/dashboard/debtors"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline shrink-0"
               >
-                {pendingProofs}
-              </span>
-            </Link>
+                Collect <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
 
-            <Link
-              href="/dashboard/debtors"
-              className="flex items-center justify-between rounded-lg border border-gray-100 dark:border-gray-800 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-rose-500 shrink-0" />
-                <span className="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
-                  Outstanding debtors ({finalStats.debtorsCount || 0})
-                </span>
+            {customerAlerts.length === 0 ? (
+              <div className="p-8 text-center">
+                <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
+                <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                  All customer invoices are paid up
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  When you sell on credit or part payment with a due date, reminders appear here automatically.
+                </p>
               </div>
-              <span className="text-xs sm:text-sm font-bold text-rose-600 dark:text-rose-400">
-                {formatCurrency(outstandingDebtors)}
-              </span>
-            </Link>
+            ) : (
+              <div className="divide-y divide-gray-100 dark:divide-gray-800 max-h-[340px] overflow-y-auto">
+                {customerAlerts.slice(0, 8).map((alert) => {
+                  const waHref = alert.customerPhone
+                    ? waLink(
+                        alert.customerPhone,
+                        debtReminderMessage({
+                          shopName: shop?.name || "our shop",
+                          customerName: alert.customerName,
+                          outstandingBalance: alert.outstandingBalance,
+                        })
+                      )
+                    : null;
+                  return (
+                    <div
+                      key={alert.saleId}
+                      className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/70 dark:hover:bg-gray-800/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {alert.customerId ? (
+                            <Link
+                              href={`/customers/${alert.customerId}`}
+                              className="text-sm font-semibold text-gray-900 dark:text-white hover:text-brand-600 truncate"
+                            >
+                              {alert.customerName}
+                            </Link>
+                          ) : (
+                            <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                              {alert.customerName}
+                            </span>
+                          )}
+                          <UrgencyPill
+                            status={alert.status}
+                            daysDelta={alert.daysDelta}
+                            dueDate={alert.dueDate}
+                          />
+                        </div>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          #{alert.orderId} · Agreed date: {fmtShortDate(alert.dueDate)}
+                        </p>
+                      </div>
 
-            <Link
-              href="/reports/sales"
-              className="flex items-center justify-between rounded-lg border border-gray-100 dark:border-gray-800 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-blue-500 shrink-0" />
-                <span className="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
-                  This month&apos;s net profit
-                </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <p className="text-sm font-bold text-gray-950 dark:text-white tabular-nums">
+                            {formatCurrency(alert.outstandingBalance)}
+                          </p>
+                        </div>
+                        {waHref && (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Send WhatsApp payment reminder"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <span className="text-xs sm:text-sm font-bold text-gray-900 dark:text-white">
-                {formatCurrency(finalStats.monthNetProfit ?? 0)}
-              </span>
-            </Link>
+            )}
+          </section>
+
+          {/* Panel B: Unpaid Stock Purchases Due (Supplier Payables) */}
+          <section className="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-rose-500" />
+                  Unpaid Stock Purchases (Due to Suppliers)
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Meat purchases you haven&apos;t paid in full yet
+                </p>
+              </div>
+              <Link
+                href="/purchase-orders?tab=unpaid"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline shrink-0"
+              >
+                Manage <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {purchaseAlerts.length === 0 ? (
+              <div className="p-8 text-center">
+                <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
+                <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                  No unpaid stock purchases
+                </p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  All supplier bills are settled. Click <strong>Buy Stock</strong> to record your next meat purchase.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100 dark:divide-gray-800 max-h-[340px] overflow-y-auto">
+                {purchaseAlerts.slice(0, 8).map((po) => (
+                  <div
+                    key={po.poId}
+                    className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-gray-50/70 dark:hover:bg-gray-800/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                          {po.supplierName}
+                        </span>
+                        <UrgencyPill
+                          status={po.status}
+                          daysDelta={po.daysDelta}
+                          dueDate={po.dueDate}
+                        />
+                      </div>
+                      <p className="text-xs text-gray-500 mt-0.5 truncate">
+                        {po.poNumber} · {po.itemsSummary || "Stock purchase"}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                          {formatCurrency(po.balanceOwed)}
+                        </p>
+                        {po.amountPaid > 0 && (
+                          <p className="text-[10px] text-gray-400">
+                            Paid {formatCurrency(po.amountPaid)}
+                          </p>
+                        )}
+                      </div>
+                      <Link
+                        href="/purchase-orders?tab=unpaid"
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Pay
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Today's Cashflow Channels Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+            <div className="flex items-center justify-between text-xs text-gray-500">
+              <span>Expected Cash Till</span>
+              <Banknote className="w-4 h-4 text-emerald-600" />
+            </div>
+            <p className="mt-1.5 text-lg font-bold text-gray-900 dark:text-white tabular-nums">
+              {formatCurrency(expectedTillCash)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Cash in {formatCurrency(channels.cash)} − exp {formatCurrency(finalStats.cashExpenses || 0)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+            <div className="flex items-center justify-between text-xs text-gray-500">
+              <span>Bank Transfers Today</span>
+              <Landmark className="w-4 h-4 text-blue-600" />
+            </div>
+            <p className="mt-1.5 text-lg font-bold text-gray-900 dark:text-white tabular-nums">
+              {formatCurrency(channels.bank_transfer)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              {pendingProofs > 0 ? (
+                <Link href="/sales" className="text-amber-600 font-medium hover:underline">
+                  {pendingProofs} receipt{pendingProofs === 1 ? "" : "s"} to verify →
+                </Link>
+              ) : (
+                <Link href="/bank-reconciliation" className="hover:underline">
+                  Match bank statement →
+                </Link>
+              )}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+            <div className="flex items-center justify-between text-xs text-gray-500">
+              <span>POS / Card Today</span>
+              <CreditCard className="w-4 h-4 text-indigo-600" />
+            </div>
+            <p className="mt-1.5 text-lg font-bold text-gray-900 dark:text-white tabular-nums">
+              {formatCurrency(channels.card)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Terminal settlements</p>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+            <div className="flex items-center justify-between text-xs text-gray-500">
+              <span>Today&apos;s Net Profit</span>
+              <TrendingDown className="w-4 h-4 text-rose-500" />
+            </div>
+            <p
+              className={`mt-1.5 text-lg font-bold tabular-nums ${
+                finalStats.profit >= 0
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
+              }`}
+            >
+              {formatCurrency(finalStats.profit)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Expenses: {formatCurrency(finalStats.expenses || 0)}
+            </p>
           </div>
         </div>
-      </div>
 
-      {/* Charts & Target */}
-      <div className="grid grid-cols-12 gap-3 sm:gap-4">
-        <div className="col-span-12 xl:col-span-7">
-          <MonthlySalesChart
-            sales={ordersPerMonth}
-            revenue={revenuePerMonth}
-            year={currentYear}
-          />
+        {/* Recent Sales & Recent Stock Purchases */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div className="xl:col-span-7">
+            <RecentOrders orders={recentOrders} />
+          </div>
+
+          <div className="xl:col-span-5 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                  Recent Stock Purchases
+                </h3>
+                <p className="text-xs text-gray-500">Latest meat batches bought from suppliers</p>
+              </div>
+              <Link
+                href="/purchase-orders"
+                className="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                View all
+              </Link>
+            </div>
+            {recentPurchases.length === 0 ? (
+              <div className="p-8 text-center text-xs text-gray-500">
+                No purchases recorded yet. Use <strong>Buy Stock</strong> to log incoming meat batches.
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100 dark:divide-gray-800">
+                {recentPurchases.map((po) => (
+                  <div key={po.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                        {po.supplierName}
+                      </p>
+                      <p className="text-xs text-gray-500 truncate">
+                        {po.itemsSummary || po.poNumber} · {fmtShortDate(po.createdAt)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white tabular-nums">
+                        {formatCurrency(po.totalAmount)}
+                      </p>
+                      {po.balanceOwed > 0.01 ? (
+                        <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          Owe {formatCurrency(po.balanceOwed)}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          Paid
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="col-span-12 xl:col-span-5">
-          <MonthlyTarget
-            revenue={monthRevenue}
-            target={Number(shop?.target) || 0}
-            today={finalStats.revenue}
-            onTargetUpdated={onTargetUpdated}
-          />
+        {/* Monthly Trend & Target */}
+        <div className="grid grid-cols-12 gap-5">
+          <div className="col-span-12 xl:col-span-8">
+            <MonthlySalesChart
+              sales={ordersPerMonth}
+              revenue={revenuePerMonth}
+              year={currentYear}
+            />
+          </div>
+          <div className="col-span-12 xl:col-span-4">
+            <MonthlyTarget
+              revenue={monthRevenue}
+              target={Number(shop?.target || 0)}
+              today={finalStats.revenue}
+              onTargetUpdated={onTargetUpdated}
+            />
+          </div>
         </div>
 
-        <div className="col-span-12">
-          <AIInsightsDashboard />
-        </div>
-
-        <div className="col-span-12">
-          <CustomerStats />
-        </div>
-
-        <div className="col-span-12">
-          <RecentOrders orders={recentOrders} />
-        </div>
+        {/* AI Insights */}
+        <AIInsightsDashboard />
       </div>
     </>
   );

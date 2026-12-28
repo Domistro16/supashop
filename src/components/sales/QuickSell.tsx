@@ -13,7 +13,7 @@ interface QuickSellProps {
   onSuccess: () => void;
 }
 
-type PaymentType = 'full' | 'installment';
+type PaymentType = 'full' | 'installment' | 'credit';
 type PaymentMethod = 'cash' | 'bank_transfer' | 'card';
 
 export default function QuickSell({ product, onClose, onSuccess }: QuickSellProps) {
@@ -47,6 +47,11 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [transferNotes, setTransferNotes] = useState('');
   const [transferProofFile, setTransferProofFile] = useState<File | null>(null);
+  const [creditDueDate, setCreditDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
 
   // Multi-installment state
   const [installments, setInstallments] = useState<InstallmentInput[]>([]);
@@ -143,9 +148,13 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
       return;
     }
 
-    // Validate payment for installments
-    if (paymentType === 'installment' && installments.length === 0) {
-      toast.error('Please add at least one installment payment');
+    // Validate payment for credit / installments
+    if (paymentType === 'credit' && !selectedCustomer) {
+      toast.error('Select a company / customer for a Pay Later (Credit) sale');
+      return;
+    }
+    if (paymentType === 'installment' && installments.length === 0 && !selectedCustomer) {
+      toast.error('Select a customer or add an upfront installment payment');
       return;
     }
 
@@ -174,11 +183,19 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
             notes: trimmedTransferNotes,
             ...redemption,
           }
-          : {
-            paymentType: 'installment',
-            installments,
-            ...redemption,
-          }
+          : paymentType === 'credit'
+            ? {
+              paymentType: 'credit',
+              amountPaid: 0,
+              creditDueDate: creditDueDate || undefined,
+              ...redemption,
+            }
+            : {
+              paymentType: 'installment',
+              installments,
+              creditDueDate: creditDueDate || undefined,
+              ...redemption,
+            }
       );
 
       if (sale) {
@@ -440,18 +457,64 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
 
           {/* Payment Type Toggle */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Payment Type <span className="text-red-500">*</span></label>
-            <div className="flex gap-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Payment Agreement <span className="text-red-500">*</span></label>
+            <div className="grid grid-cols-3 gap-2">
               <button type="button" onClick={() => { setPaymentType('full'); setInstallments([]); }}
-                className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${paymentType === 'full' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
-                Full Payment
+                className={`py-2 px-2 rounded-md text-xs sm:text-sm font-medium transition-colors ${paymentType === 'full' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+                Paid Now
               </button>
               <button type="button" onClick={() => setPaymentType('installment')}
-                className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${paymentType === 'installment' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
-                Installment
+                className={`py-2 px-2 rounded-md text-xs sm:text-sm font-medium transition-colors ${paymentType === 'installment' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+                Part Payment
+              </button>
+              <button type="button" onClick={() => { setPaymentType('credit'); setInstallments([]); }}
+                className={`py-2 px-2 rounded-md text-xs sm:text-sm font-medium transition-colors ${paymentType === 'credit' ? 'bg-amber-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+                Pay Later (Credit)
               </button>
             </div>
           </div>
+
+          {/* Agreed Payment Due Date for Credit or Part Payment */}
+          {paymentType !== 'full' && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 p-3 space-y-2">
+              <label className="block text-xs font-semibold text-amber-900 dark:text-amber-200">
+                Agreed Payment Due Date (for automatic alerts)
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="date"
+                  value={creditDueDate}
+                  onChange={(e) => setCreditDueDate(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs border border-amber-200 dark:border-amber-700 rounded-md bg-white dark:bg-gray-900 text-gray-800 dark:text-white"
+                />
+                {[
+                  { label: 'Tomorrow', days: 1 },
+                  { label: '3d', days: 3 },
+                  { label: '7d', days: 7 },
+                  { label: '14d', days: 14 },
+                  { label: '30d', days: 30 },
+                ].map((p) => (
+                  <button
+                    key={p.days}
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() + p.days);
+                      setCreditDueDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+                    }}
+                    className="px-2 py-1 text-[11px] font-medium rounded border border-amber-200 dark:border-amber-700 bg-white dark:bg-gray-900 text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {paymentType === 'credit' && (
+                <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                  ₦0 collected now. Full amount ({formatCurrency(totalPrice)}) will be added to the company&apos;s balance and alert you when due.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Full Payment Method */}
           {paymentType === 'full' && (

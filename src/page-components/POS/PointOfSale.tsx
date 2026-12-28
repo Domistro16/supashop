@@ -83,10 +83,15 @@ export default function PointOfSale() {
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
 
   // Payment state
-  const [paymentType, setPaymentType] = useState<'full' | 'installment'>('full');
+  const [paymentType, setPaymentType] = useState<'full' | 'installment' | 'credit'>('full');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [transferNotes, setTransferNotes] = useState('');
   const [transferProof, setTransferProof] = useState<File | null>(null);
+  const [creditDueDate, setCreditDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
 
   // Split / Credit state
   const [installments, setInstallments] = useState<InstallmentInput[]>([]);
@@ -434,6 +439,11 @@ export default function PointOfSale() {
       return;
     }
 
+    if (paymentType === 'credit' && !selectedCustomer) {
+      toast.error('Select a company / customer for a Pay Later (Credit) sale');
+      return;
+    }
+
     if (paymentType === 'installment' && installments.length === 0 && !selectedCustomer) {
       toast.error('Select a customer when recording a credit sale with ₦0 initial payment');
       return;
@@ -476,11 +486,19 @@ export default function PointOfSale() {
               notes: paymentMethod === 'bank_transfer' && transferNotes.trim() ? transferNotes.trim() : undefined,
               ...redemption,
             }
-          : {
-              paymentType: 'installment',
-              installments,
-              ...redemption,
-            }
+          : paymentType === 'credit'
+            ? {
+                paymentType: 'credit',
+                amountPaid: 0,
+                creditDueDate: creditDueDate || undefined,
+                ...redemption,
+              }
+            : {
+                paymentType: 'installment',
+                installments,
+                creditDueDate: creditDueDate || undefined,
+                ...redemption,
+              }
       );
 
       if (!sale) throw new Error('Failed to record sale');
@@ -520,12 +538,13 @@ export default function PointOfSale() {
         }
       }
 
+      const paidNow = paymentType === 'full' ? grandTotal : paymentType === 'credit' ? 0 : paidInInstallments;
       setCompletedSale({
         id: sale.id,
         orderId: sale.orderId || sale.id,
         total: grandTotal,
-        amountPaid: paymentType === 'full' ? grandTotal : paidInInstallments,
-        outstanding: outstandingBalance,
+        amountPaid: paidNow,
+        outstanding: Math.max(0, grandTotal - paidNow),
         customerName: selectedCustomer?.name,
         customerPhone: selectedCustomer?.phone || undefined,
         items: cart.map((item) => ({
@@ -951,7 +970,7 @@ export default function PointOfSale() {
 
             {/* Payment Mode */}
             <div className="border-t border-gray-100 dark:border-gray-800 pt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-1 text-xs font-medium">
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-gray-100 dark:bg-gray-800 p-1 text-xs font-medium">
                 <button
                   type="button"
                   onClick={() => setPaymentType('full')}
@@ -961,7 +980,7 @@ export default function PointOfSale() {
                       : 'text-gray-500'
                   }`}
                 >
-                  Full Payment
+                  Paid Now
                 </button>
                 <button
                   type="button"
@@ -972,9 +991,64 @@ export default function PointOfSale() {
                       : 'text-gray-500'
                   }`}
                 >
-                  Split / Credit
+                  Part Pay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentType('credit');
+                    setInstallments([]);
+                  }}
+                  className={`py-1.5 rounded-md transition-colors ${
+                    paymentType === 'credit'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-gray-500'
+                  }`}
+                >
+                  Pay Later
                 </button>
               </div>
+
+              {paymentType !== 'full' && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 p-2.5 space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                    Agreed Payment Due Date (for due alerts)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={creditDueDate}
+                      onChange={(e) => setCreditDueDate(e.target.value)}
+                      className="rounded-md border border-amber-200 dark:border-amber-700 bg-white dark:bg-gray-900 px-2 py-1 text-xs text-gray-800 dark:text-white"
+                    />
+                    {[
+                      { label: '1d', days: 1 },
+                      { label: '3d', days: 3 },
+                      { label: '7d', days: 7 },
+                      { label: '14d', days: 14 },
+                      { label: '30d', days: 30 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.days}
+                        type="button"
+                        onClick={() => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + preset.days);
+                          setCreditDueDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+                        }}
+                        className="rounded border border-amber-200 dark:border-amber-700 bg-white dark:bg-gray-900 px-2 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  {paymentType === 'credit' && (
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                      ₦0 paid upfront · {selectedCustomer ? selectedCustomer.name : 'Select a company above'} will be billed {formatNGN(grandTotal)}.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {paymentType === 'full' ? (
                 <div className="space-y-2.5">
@@ -1037,7 +1111,7 @@ export default function PointOfSale() {
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : paymentType === 'installment' ? (
                 <div className="space-y-2.5 rounded-xl border border-gray-200 dark:border-gray-800 p-3 bg-gray-50/50 dark:bg-gray-800/30">
                   <div className="grid grid-cols-2 gap-2">
                     <Input
@@ -1111,7 +1185,7 @@ export default function PointOfSale() {
                     </span>
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {/* Totals & Checkout CTA */}

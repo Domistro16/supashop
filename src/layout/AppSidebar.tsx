@@ -110,7 +110,7 @@ const navSections: NavSection[] = [
       },
       {
         icon: <ClipboardList className="w-5 h-5" />,
-        name: "Purchase Orders",
+        name: "Stock Purchases",
         path: "/purchase-orders",
       },
       {
