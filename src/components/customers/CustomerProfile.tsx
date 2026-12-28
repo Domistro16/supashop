@@ -25,6 +25,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Calendar,
+  Link2,
+  Loader2,
 } from 'lucide-react';
 import { useUser } from '@/context/UserContext';
 import { waLink, comeBackSoonMessage, debtReminderMessage } from '@/lib/utils/whatsapp';
@@ -157,9 +159,48 @@ export default function CustomerProfile({ customerId }: CustomerProfileProps) {
   const [toDate, setToDate] = useState('');
   const [copiedStatement, setCopiedStatement] = useState(false);
 
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteData, setInviteData] = useState<{
+    inviteUrl: string;
+    whatsappMessage: string;
+    hasPassword: boolean;
+    expiresInDays: number;
+  } | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
   const [adjustDelta, setAdjustDelta] = useState<string>('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjusting, setAdjusting] = useState(false);
+
+  const handleGenerateInvite = async () => {
+    setInviteLoading(true);
+    try {
+      const token = localStorage.getItem('auth_token');
+      const shopId = currentShop?.id || localStorage.getItem('current_shop_id') || '';
+      const res = await fetch(`/api/customers/${customerId}/invite-link`, {
+        method: 'POST',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(shopId ? { 'X-Shop-Id': shopId } : {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to create invite link');
+      setInviteData(data);
+      try {
+        await navigator.clipboard.writeText(data.inviteUrl);
+        setCopiedInvite(true);
+        toast.success('Portal invite link generated & copied!');
+        setTimeout(() => setCopiedInvite(false), 3000);
+      } catch {
+        toast.success('Portal invite link ready below');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to generate portal invite link');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
 
   useEffect(() => {
     loadCustomer();
@@ -402,6 +443,20 @@ export default function CustomerProfile({ customerId }: CustomerProfileProps) {
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleGenerateInvite}
+              disabled={inviteLoading}
+              className="gap-1.5 text-xs border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+            >
+              {inviteLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              Portal Invite Link
+            </Button>
             <Button variant="outline" size="sm" onClick={copyWhatsAppStatement} className="gap-1.5 text-xs">
               {copiedStatement ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedStatement ? 'Copied' : 'Copy Statement'}
@@ -451,6 +506,60 @@ export default function CustomerProfile({ customerId }: CustomerProfileProps) {
             </Button>
           </div>
         </div>
+
+        {/* Inline Storefront Portal Invite Share Panel */}
+        {inviteData && (
+          <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 print:hidden">
+            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-950/25 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                  Client Storefront Invite Link (valid {inviteData.expiresInDays} days)
+                  {inviteData.hasPassword ? ' · Password reset link' : ' · First-time activation'}
+                </p>
+                <p className="mt-1 text-xs font-mono text-gray-600 dark:text-gray-300 truncate bg-white dark:bg-gray-900 rounded-lg border border-indigo-100 dark:border-indigo-500/20 px-2.5 py-1.5">
+                  {inviteData.inviteUrl}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs gap-1.5"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(inviteData.inviteUrl);
+                      setCopiedInvite(true);
+                      toast.success('Invite link copied');
+                      setTimeout(() => setCopiedInvite(false), 2500);
+                    } catch {
+                      toast.error('Failed to copy');
+                    }
+                  }}
+                >
+                  {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedInvite ? 'Copied' : 'Copy Link'}
+                </Button>
+                {(() => {
+                  const waInviteHref = customer.phone
+                    ? waLink(customer.phone, inviteData.whatsappMessage)
+                    : `https://wa.me/?text=${encodeURIComponent(inviteData.whatsappMessage)}`;
+                  if (!waInviteHref) return null;
+                  return (
+                    <a
+                      href={waInviteHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Send Invite on WhatsApp
+                    </a>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Portfolio Financial KPI Strip */}

@@ -18,7 +18,7 @@ interface StorefrontShopConfig {
 }
 
 export default function CartPage() {
-    const { items, removeItem, updateQuantity, total, clearCart } = useCart();
+    const { items, removeItem, updateQuantity, setExactQuantity, total, clearCart } = useCart();
     const params = useParams<{ shopName: string | string[] }>();
     const shopName = Array.isArray(params.shopName) ? params.shopName[0] : params.shopName;
     const router = useRouter();
@@ -206,9 +206,13 @@ export default function CartPage() {
         return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(price);
     };
 
-    const quantityLabel = (item: typeof items[number]) => item.unitMode === 'pack'
-        ? `${item.unitQuantity} ${item.packName || 'pack'}${item.unitQuantity === 1 ? '' : 's'} × ${item.packSize} pcs`
-        : `${item.unitQuantity} pc${item.unitQuantity === 1 ? '' : 's'}`;
+    const quantityLabel = (item: typeof items[number]) => {
+        const unit = item.unitLabel || 'pcs';
+        if (item.unitMode === 'pack') {
+            return `${item.unitQuantity} ${item.packName || 'pack'}${item.unitQuantity === 1 ? '' : 's'} × ${item.packSize} ${unit}`;
+        }
+        return `${item.unitQuantity} ${unit}`;
+    };
 
     const lineTotal = (item: typeof items[number]) => item.unitMode === 'pack'
         ? item.unitQuantity * (item.packPrice ?? item.price * Math.max(1, item.packSize || 1))
@@ -247,7 +251,11 @@ export default function CartPage() {
             <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
                 {/* Cart Items */}
                 <div className="flex-1 space-y-3">
-                    {items.map((item) => (
+                    {items.map((item) => {
+                        const unit = item.unitLabel || 'pcs';
+                        const isDecimal = item.unitMode !== 'pack' && Boolean(item.allowDecimalQty || unit.toLowerCase() === 'kg');
+                        const step = isDecimal ? 0.5 : 1;
+                        return (
                         <div key={item.id} className="bg-white dark:bg-gray-800 p-3.5 sm:p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-xs">
                             <div className="flex gap-3 sm:gap-4 items-start sm:items-center">
                                 <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0 flex items-center justify-center">
@@ -260,7 +268,7 @@ export default function CartPage() {
                                     </h3>
                                     <p className="text-blue-600 dark:text-blue-400 font-medium text-xs sm:text-sm mt-0.5">
                                         {formatPrice(item.unitMode === 'pack' ? (item.packPrice ?? item.price * Math.max(1, item.packSize || 1)) : item.price)}
-                                        {item.unitMode === 'pack' ? ` / ${item.packName || 'pack'}` : ' / piece'}
+                                        {item.unitMode === 'pack' ? ` / ${item.packName || 'pack'}` : ` / ${unit}`}
                                     </p>
                                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                                         {quantityLabel(item)} · Subtotal: <strong className="text-gray-900 dark:text-white">{formatPrice(lineTotal(item))}</strong>
@@ -268,11 +276,22 @@ export default function CartPage() {
 
                                     <div className="flex items-center justify-between mt-3 sm:hidden">
                                         <div className="flex items-center gap-2">
-                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -1)}>
+                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -step)}>
                                                 <Minus className="w-3 h-3" />
                                             </Button>
-                                            <span className="min-w-10 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
-                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, 1)}>
+                                            <input
+                                                type="number"
+                                                step={isDecimal ? 'any' : '1'}
+                                                min={isDecimal ? 0.001 : 1}
+                                                max={item.stock}
+                                                value={item.unitQuantity}
+                                                onChange={(e) => {
+                                                    const v = Number(e.target.value);
+                                                    if (Number.isFinite(v) && v > 0) setExactQuantity(item.id, v);
+                                                }}
+                                                className="w-20 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1 text-center text-sm font-medium dark:text-white"
+                                            />
+                                            <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, step)}>
                                                 <Plus className="w-3 h-3" />
                                             </Button>
                                         </div>
@@ -283,11 +302,27 @@ export default function CartPage() {
                                 </div>
 
                                 <div className="hidden sm:flex items-center gap-2">
-                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -1)}>
+                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, -step)}>
                                         <Minus className="w-3 h-3" />
                                     </Button>
-                                    <span className="min-w-10 text-center text-sm font-medium dark:text-white">{item.unitQuantity}</span>
-                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, 1)}>
+                                    <div className="relative">
+                                        <input
+                                            type="number"
+                                            step={isDecimal ? 'any' : '1'}
+                                            min={isDecimal ? 0.001 : 1}
+                                            max={item.stock}
+                                            value={item.unitQuantity}
+                                            onChange={(e) => {
+                                                const v = Number(e.target.value);
+                                                if (Number.isFinite(v) && v > 0) setExactQuantity(item.id, v);
+                                            }}
+                                            className="w-24 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 pr-8 py-1 text-center text-sm font-medium dark:text-white"
+                                        />
+                                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-gray-400">
+                                            {item.unitMode === 'pack' ? 'pk' : unit}
+                                        </span>
+                                    </div>
+                                    <Button variant="outline" size="icon" className="h-8 w-8 rounded-full dark:border-gray-600" onClick={() => updateQuantity(item.id, step)}>
                                         <Plus className="w-3 h-3" />
                                     </Button>
                                 </div>
@@ -297,7 +332,8 @@ export default function CartPage() {
                                 </Button>
                             </div>
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
 
                 {/* Checkout Panel */}
@@ -308,7 +344,7 @@ export default function CartPage() {
                             <div className="space-y-2 text-sm">
                                 <div className="flex justify-between">
                                     <span className="text-gray-600 dark:text-gray-400">
-                                        Items ({items.reduce((a, b) => a + b.unitQuantity, 0)} units)
+                                        Lines ({items.length} item{items.length === 1 ? '' : 's'})
                                     </span>
                                     <span className="font-medium text-gray-900 dark:text-white">{formatPrice(total)}</span>
                                 </div>

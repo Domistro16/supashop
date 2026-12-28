@@ -12,6 +12,8 @@ interface ProductCardProps {
         name: string;
         price: number;
         stock: number;
+        unitLabel?: string;
+        allowDecimalQty?: boolean;
         categoryName?: string | null;
         packSize?: number;
         packName?: string | null;
@@ -22,6 +24,8 @@ interface ProductCardProps {
 export default function ProductCard({ product }: ProductCardProps) {
     const { addItem } = useCart();
     const isOutOfStock = product.stock <= 0;
+    const unitLabel = product.unitLabel || 'pcs';
+    const allowDecimalQty = Boolean(product.allowDecimalQty || unitLabel.toLowerCase() === 'kg');
 
     const packSize = Math.max(1, product.packSize || 1);
     const hasPack = packSize > 1;
@@ -29,7 +33,8 @@ export default function ProductCard({ product }: ProductCardProps) {
     const handleAddToCart = (unitMode: 'piece' | 'pack') => {
         if (isOutOfStock) return;
 
-        const quantity = unitMode === 'pack' ? packSize : 1;
+        const initialUnitQty = unitMode === 'pack' ? 1 : Math.min(1, product.stock);
+        const quantity = unitMode === 'pack' ? packSize : initialUnitQty;
 
         addItem({
             id: `${product.id}:${unitMode}`,
@@ -38,13 +43,15 @@ export default function ProductCard({ product }: ProductCardProps) {
             price: product.price,
             quantity,
             unitMode,
-            unitQuantity: 1,
+            unitQuantity: initialUnitQty,
+            unitLabel,
+            allowDecimalQty,
             packSize,
             packName: product.packName,
             packPrice: product.packPrice,
             stock: product.stock,
         });
-        toast.success(`${unitMode === 'pack' ? `${product.packName || 'pack'} of ${packSize}` : 'Piece'} of ${product.name} added to cart`);
+        toast.success(`${unitMode === 'pack' ? `${product.packName || 'pack'} of ${packSize}` : `${initialUnitQty} ${unitLabel}`} of ${product.name} added to cart`);
     };
 
     const formatPrice = (price: number) => {
@@ -88,11 +95,12 @@ export default function ProductCard({ product }: ProductCardProps) {
                 <div className="mt-3 flex items-center justify-between gap-2">
                     <p className="text-blue-600 dark:text-blue-400 font-bold text-base sm:text-lg">
                         {formatPrice(product.price)}
+                        <span className="text-xs font-normal text-gray-500 dark:text-gray-400"> / {unitLabel}</span>
                     </p>
 
                     <Button size="sm" onClick={() => handleAddToCart('piece')} disabled={isOutOfStock} className="h-9 px-3 rounded-lg shadow-sm">
                         <Plus className="w-4 h-4 mr-1" />
-                        <span className="hidden sm:inline">Piece</span>
+                        <span className="hidden sm:inline">{unitLabel === 'pcs' ? 'Add' : `Add ${unitLabel}`}</span>
                     </Button>
                 </div>
 
@@ -107,7 +115,7 @@ export default function ProductCard({ product }: ProductCardProps) {
                     <div className="mt-3 flex items-center gap-1.5">
                         <div className={`w-2 h-2 rounded-full ${product.stock <= 5 ? 'bg-orange-500 animate-pulse' : 'bg-green-500'}`} />
                         <p className={`text-xs ${product.stock <= 5 ? 'text-orange-600 dark:text-orange-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                            {product.stock} left in stock
+                            {product.stock} {unitLabel} left in stock
                         </p>
                     </div>
                 )}

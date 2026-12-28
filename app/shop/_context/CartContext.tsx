@@ -6,9 +6,11 @@ export type CartItem = {
     productId: string;
     name: string;
     price: number;
-    quantity: number; // inventory pieces; this is what the server deducts
+    quantity: number; // inventory units (e.g. kg or pcs); this is what the server deducts
     unitMode: 'piece' | 'pack';
     unitQuantity: number;
+    unitLabel?: string;
+    allowDecimalQty?: boolean;
     packSize?: number;
     packName?: string | null;
     packPrice?: number | null;
@@ -20,12 +22,15 @@ interface CartContextType {
     addItem: (item: CartItem) => void;
     removeItem: (id: string) => void;
     updateQuantity: (id: string, delta: number) => void;
+    setExactQuantity: (id: string, exactUnitQty: number) => void;
     clearCart: () => void;
     total: number;
     itemCount: number;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export function CartProvider({ children, shopName }: { children: ReactNode; shopName: string }) {
     const [items, setItems] = useState<CartItem[]>([]);
@@ -43,6 +48,8 @@ export function CartProvider({ children, shopName }: { children: ReactNode; shop
                         productId: item.productId || item.id,
                         unitMode: item.unitMode || 'piece',
                         unitQuantity: item.unitQuantity || item.quantity || 1,
+                        unitLabel: item.unitLabel || 'pcs',
+                        allowDecimalQty: Boolean(item.allowDecimalQty || (item.unitLabel || '').toLowerCase() === 'kg'),
                         stock: item.stock || Number.MAX_SAFE_INTEGER,
                     })));
                 }
@@ -65,8 +72,8 @@ export function CartProvider({ children, shopName }: { children: ReactNode; shop
                 return prev.map((i) => {
                     if (i.id !== newItem.id) return i;
                     const maxUnits = i.unitMode === 'pack' ? Math.floor(i.stock / Math.max(1, i.packSize || 1)) : i.stock;
-                    const unitQuantity = Math.min(maxUnits, i.unitQuantity + newItem.unitQuantity);
-                    return { ...i, unitQuantity, quantity: unitQuantity * (i.unitMode === 'pack' ? Math.max(1, i.packSize || 1) : 1) };
+                    const unitQuantity = round3(Math.min(maxUnits, i.unitQuantity + newItem.unitQuantity));
+                    return { ...i, unitQuantity, quantity: round3(unitQuantity * (i.unitMode === 'pack' ? Math.max(1, i.packSize || 1) : 1)) };
                 });
             }
             return [...prev, newItem];
@@ -80,9 +87,25 @@ export function CartProvider({ children, shopName }: { children: ReactNode; shop
     const updateQuantity = (id: string, delta: number) => {
         setItems(prev => prev.map(item => {
             if (item.id === id) {
+                const isDec = item.unitMode !== 'pack' && Boolean(item.allowDecimalQty || (item.unitLabel || '').toLowerCase() === 'kg');
+                const minQty = isDec ? 0.1 : 1;
                 const maxUnits = item.unitMode === 'pack' ? Math.floor(item.stock / Math.max(1, item.packSize || 1)) : item.stock;
-                const unitQuantity = Math.max(1, Math.min(maxUnits, item.unitQuantity + delta));
-                return { ...item, unitQuantity, quantity: unitQuantity * (item.unitMode === 'pack' ? Math.max(1, item.packSize || 1) : 1) };
+                const unitQuantity = round3(Math.max(minQty, Math.min(maxUnits, item.unitQuantity + delta)));
+                return { ...item, unitQuantity, quantity: round3(unitQuantity * (item.unitMode === 'pack' ? Math.max(1, item.packSize || 1) : 1)) };
+            }
+            return item;
+        }));
+    };
+
+    const setExactQuantity = (id: string, exactUnitQty: number) => {
+        if (!Number.isFinite(exactUnitQty) || exactUnitQty <= 0) return;
+        setItems(prev => prev.map(item => {
+            if (item.id === id) {
+                const isDec = item.unitMode !== 'pack' && Boolean(item.allowDecimalQty || (item.unitLabel || '').toLowerCase() === 'kg');
+                const normalized = isDec ? round3(exactUnitQty) : Math.max(1, Math.round(exactUnitQty));
+                const maxUnits = item.unitMode === 'pack' ? Math.floor(item.stock / Math.max(1, item.packSize || 1)) : item.stock;
+                const unitQuantity = round3(Math.max(isDec ? 0.001 : 1, Math.min(maxUnits, normalized)));
+                return { ...item, unitQuantity, quantity: round3(unitQuantity * (item.unitMode === 'pack' ? Math.max(1, item.packSize || 1) : 1)) };
             }
             return item;
         }));
@@ -95,10 +118,10 @@ export function CartProvider({ children, shopName }: { children: ReactNode; shop
             ? item.unitQuantity * (item.packPrice ?? item.price * Math.max(1, item.packSize || 1))
             : item.price * item.quantity
     ), 0);
-    const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+    const itemCount = items.length;
 
     return (
-        <CartContext.Provider value={{ items, addItem, removeItem, updateQuantity, clearCart, total, itemCount }}>
+        <CartContext.Provider value={{ items, addItem, removeItem, updateQuantity, setExactQuantity, clearCart, total, itemCount }}>
             {children}
         </CartContext.Provider>
     );
