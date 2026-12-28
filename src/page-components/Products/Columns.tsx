@@ -42,6 +42,8 @@ export type Product = {
   id: string;
   name: string;
   stock: number;
+  unitLabel?: string;
+  allowDecimalQty?: boolean;
   price: string;
   costPrice?: string;
   created_at: string;
@@ -60,7 +62,7 @@ const formSchema = z.object({
   category: z.string().min(2, {
     error: "Category name must be at least 2 characters.",
   }),
-  stock: z.number().int().min(0, {
+  stock: z.number().min(0, {
     error: "Stock must be at least 0",
   }),
   price: z.string().min(2, {
@@ -126,6 +128,21 @@ export const columns: ColumnDef<Product>[] = [
         </Button>
       );
     },
+    cell: ({ row }) => {
+      const stock = Number(row.getValue("stock"));
+      const unit = row.original.unitLabel || "pcs";
+      const displayStock = Number.isInteger(stock)
+        ? String(stock)
+        : stock.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+      return (
+        <div className="font-medium tabular-nums">
+          {displayStock}{" "}
+          <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
+            {unit}
+          </span>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "category",
@@ -158,12 +175,20 @@ export const columns: ColumnDef<Product>[] = [
     },
     cell: ({ row }) => {
       const amount = parseFloat(row.getValue("price"));
+      const unit = row.original.unitLabel || "pcs";
       const formatted = new Intl.NumberFormat("en-NG", {
         style: "currency",
         currency: "NGN",
       }).format(amount);
 
-      return <div className="text-left font-medium">{formatted}</div>;
+      return (
+        <div className="text-left font-medium tabular-nums">
+          {formatted}
+          <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
+            {" "}/ {unit}
+          </span>
+        </div>
+      );
     },
 
   },

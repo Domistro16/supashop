@@ -17,13 +17,22 @@ type PaymentType = 'full' | 'installment';
 type PaymentMethod = 'cash' | 'bank_transfer' | 'card';
 
 export default function QuickSell({ product, onClose, onSuccess }: QuickSellProps) {
+  const unitLabel = ((product as any).unitLabel as string | undefined) || 'pcs';
+  const allowDecimal = Boolean(
+    (product as any).allowDecimalQty ||
+    ['kg', 'g', 'l', 'ltr', 'lb', 'ton'].includes(unitLabel.toLowerCase())
+  );
+  const qtyStep = allowDecimal ? 0.5 : 1;
+  const minUnitQty = allowDecimal ? 0.001 : 1;
+
   const packSize = Math.max(1, Number((product as any).packSize) || 1);
   const packName = (product as any).packName as string | null | undefined;
   const packPrice = (product as any).packPrice != null ? Number((product as any).packPrice) : null;
   const hasPack = packSize > 1;
 
   const [unitMode, setUnitMode] = useState<'piece' | 'pack'>('piece');
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState<number>(1);
+  const [quantityText, setQuantityText] = useState<string>('1');
   const [extraPieces, setExtraPieces] = useState(0);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,8 +137,9 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
     e.preventDefault();
     e.stopPropagation();
 
-    if (totalPieces < 1 || totalPieces > product.stock) {
-      toast.error(`Quantity must be between 1 and ${product.stock} pieces (have ${product.stock})`);
+    const minAllowed = unitMode === 'pack' ? 1 : minUnitQty;
+    if (!Number.isFinite(totalPieces) || totalPieces < minAllowed || totalPieces > product.stock + 0.0005) {
+      toast.error(`Quantity must be between ${minAllowed} and ${product.stock} ${unitLabel}`);
       return;
     }
 
@@ -222,9 +232,9 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
 
         const statusMsg = outstandingBalance > 0 ? ' (Pending payment)' : '';
         if (isQueued) {
-          toast.success(`Saved offline: ${totalPieces} × ${product.name}. Will sync when back online.`);
+          toast.success(`Saved offline: ${totalPieces} ${unitLabel} × ${product.name}. Will sync when back online.`);
         } else {
-          toast.success(`Sold ${totalPieces} ${product.name}${selectedCustomer ? ` to ${selectedCustomer.name}` : ''}${statusMsg}`);
+          toast.success(`Sold ${totalPieces} ${unitLabel} of ${product.name}${selectedCustomer ? ` to ${selectedCustomer.name}` : ''}${statusMsg}`);
         }
 
         await Promise.all([refreshSales().catch(() => {}), refreshProducts().catch(() => {})]);
@@ -245,6 +255,14 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
     return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(amount);
   };
 
+  const applyQuantity = (nextVal: number) => {
+    const maxVal = unitMode === 'pack' ? maxPackQuantity : product.stock;
+    const minVal = unitMode === 'pack' ? 0 : minUnitQty;
+    const clamped = Math.max(minVal, Math.min(maxVal, Math.round(nextVal * 1000) / 1000));
+    setQuantity(clamped);
+    setQuantityText(String(clamped));
+  };
+
   const modalContent = (
     <div
       className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[100000]"
@@ -263,8 +281,12 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
           {/* Product Info */}
           <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
             <div className="text-sm font-medium text-gray-700 dark:text-gray-300">{product.name}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{product.category} • Available: {product.stock}</div>
-            <div className="text-lg font-semibold text-blue-700 dark:text-blue-300 mt-1">{formatCurrency(Number(product.price))}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              {product.category} • Available: <span className="font-semibold text-gray-700 dark:text-gray-200">{product.stock} {unitLabel}</span>
+            </div>
+            <div className="text-lg font-semibold text-blue-700 dark:text-blue-300 mt-1">
+              {formatCurrency(Number(product.price))} <span className="text-xs font-normal opacity-80">/ {unitLabel}</span>
+            </div>
           </div>
 
           {/* Unit toggle for wholesale packs */}
@@ -274,17 +296,17 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => { setUnitMode('piece'); setQuantity(1); setExtraPieces(0); }}
+                  onClick={() => { setUnitMode('piece'); setQuantity(1); setQuantityText('1'); setExtraPieces(0); }}
                   className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${unitMode === 'piece'
                     ? 'bg-blue-600 text-white'
                     : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
                     }`}
                 >
-                  Piece
+                  {unitLabel.toUpperCase()}
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setUnitMode('pack'); setQuantity(1); setExtraPieces(0); }}
+                  onClick={() => { setUnitMode('pack'); setQuantity(1); setQuantityText('1'); setExtraPieces(0); }}
                   className={`flex-1 py-2 px-3 rounded-md text-sm font-medium transition-colors ${unitMode === 'pack'
                     ? 'bg-blue-600 text-white'
                     : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
@@ -300,31 +322,53 @@ export default function QuickSell({ product, onClose, onSuccess }: QuickSellProp
           {/* Quantity */}
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Quantity <span className="text-red-500">*</span>
-              {unitMode === 'pack' && <span className="ml-2 text-xs font-normal text-gray-500">({packName || 'pack'}s)</span>}
+              Quantity ({unitMode === 'pack' ? `${packName || 'pack'}s` : unitLabel}) <span className="text-red-500">*</span>
             </label>
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={loading || quantity <= 1}
-                className="px-3 py-2 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-50">-</button>
-              <input
-                type="number"
-                autoFocus
-                required
-                min={unitMode === 'pack' ? 0 : 1}
-                max={unitMode === 'pack' ? maxPackQuantity : product.stock}
-                value={quantity}
-                onChange={(e) => {
-                  const raw = Number(e.target.value);
-                  const maxVal = unitMode === 'pack' ? maxPackQuantity : product.stock;
-                  const minVal = unitMode === 'pack' ? 0 : 1;
-                  setQuantity(Math.max(minVal, Math.min(maxVal, raw)));
-                }}
-                className="flex-1 px-3 py-2 text-center text-sm border border-gray-200 dark:border-gray-800 rounded-md shadow-sm bg-white dark:bg-white/[0.03] text-gray-800 dark:text-white/90" />
               <button
                 type="button"
-                onClick={() => setQuantity(Math.min(unitMode === 'pack' ? maxPackQuantity : product.stock, quantity + 1))}
+                onClick={() => applyQuantity(quantity - (unitMode === 'pack' ? 1 : qtyStep))}
+                disabled={loading || quantity <= (unitMode === 'pack' ? 1 : minUnitQty)}
+                className="px-3 py-2 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-50"
+              >-</button>
+              <div className="relative flex-1">
+                <input
+                  type="number"
+                  step={unitMode === 'pack' ? '1' : allowDecimal ? 'any' : '1'}
+                  autoFocus
+                  required
+                  min={unitMode === 'pack' ? 0 : minUnitQty}
+                  max={unitMode === 'pack' ? maxPackQuantity : product.stock}
+                  value={quantityText}
+                  onChange={(e) => {
+                    const str = e.target.value;
+                    setQuantityText(str);
+                    const raw = Number(str);
+                    if (str !== '' && Number.isFinite(raw)) {
+                      const maxVal = unitMode === 'pack' ? maxPackQuantity : product.stock;
+                      setQuantity(Math.max(0, Math.min(maxVal, Math.round(raw * 1000) / 1000)));
+                    }
+                  }}
+                  onBlur={() => {
+                    const raw = Number(quantityText);
+                    if (!quantityText || !Number.isFinite(raw) || raw <= 0) {
+                      applyQuantity(unitMode === 'pack' ? 1 : Math.min(1, product.stock));
+                    } else {
+                      applyQuantity(raw);
+                    }
+                  }}
+                  className="w-full px-3 pr-12 py-2 text-center text-sm border border-gray-200 dark:border-gray-800 rounded-md shadow-sm bg-white dark:bg-white/[0.03] text-gray-800 dark:text-white/90"
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400">
+                  {unitMode === 'pack' ? (packName || 'pack') : unitLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => applyQuantity(quantity + (unitMode === 'pack' ? 1 : qtyStep))}
                 disabled={loading || quantity >= (unitMode === 'pack' ? maxPackQuantity : product.stock)}
-                className="px-3 py-2 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-50">+</button>
+                className="px-3 py-2 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-300 dark:hover:bg-gray-700 disabled:opacity-50"
+              >+</button>
             </div>
 
             {unitMode === 'pack' && (
